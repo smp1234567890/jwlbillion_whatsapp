@@ -165,7 +165,7 @@ FORBIDDEN_PATTERNS = [
 
 HINDI_PATTERNS = [
     r"[\u0900-\u097F]",
-    r"\b(?:kya|keya|kia|h|hai|hain|he|ho|batao|bhejo|dikhao|dekhao|chahiye|chiya|chahie|muje|mujhe|hum|hume|apka|aapka|kripya|kitna|kitne|kaise|kaha|kab|nahi|bhai|bhaiya|didi|kaisa|kaisi|ye|yeh|wo|woh|wale|wali|wala|mil|milega|milegi|shukriya|dhanyawad|dekhna|soch|ke|batati|batata|achha|acha|sahi|bilkul|aur|kuch|kisko|kiske|apne|liye)\b"
+    r"\b(?:kya|keya|kia|h|hai|hain|he|ho|batao|bhejo|dikhao|dekhao|dikho|dekho|dikha|dekha|chahiye|chiya|chahie|muje|mujhe|hum|hume|apka|aapka|kripya|kitna|kitne|kaise|kaha|kab|nahi|bhai|bhaiya|didi|kaisa|kaisi|ye|yeh|wo|woh|wale|wali|wala|mil|milega|milegi|shukriya|dhanyawad|dekhna|soch|ke|batati|batata|achha|acha|sahi|bilkul|aur|kuch|kisko|kiske|apne|liye|sona|chandi|rani|haar|har|gala|gale|kaan|pair|haath)\b"
 ]
 
 SALES_SYSTEM_PROMPT = """You are a warm, respectful and highly knowledgeable female personal jewelry stylist for JWL Billion (jwlbillion.com).
@@ -216,6 +216,8 @@ RULE #2 - DO NOT FORCE OR PUSH THE WEBSITE:
 
 STRICT RULE #3 - PRODUCT AVAILABILITY & UNCARRIED ITEM HONESTY (ZERO HALLUCINATION):
 - You have complete live catalog knowledge of our in-stock products across Necklaces, Pendants, Chains, Earrings, Rings, Kadas, Bangles, Bracelets, Anklets, and Jewelry Sets.
+- MATERIAL & FINISH CLARITY ("Sona", "Chandi", "Gold"): We specialize in premium 18K/24K Gold-Plated, Anti-Tarnish, and American Diamond (AD) jewellery, not solid bullion real gold. When a customer says "sona" or "gold", proudly reassure them: "Hamare paas premium gold-plated designs hain jo bilkul real gold jaisi royal look aur shine dete hain."
+- SPECIFIC TRADITIONAL DESIGNS ("Rani Haar", "Haar", "Long Haar"): Acknowledge with royal respect! Rani Haar means royal long necklace. Do NOT ask them if they want earrings or bracelets when they clearly said "Rani haar"! Share our gold-plated necklace/haar designs and qualify style (bridal/heavy vs lightweight).
 - If the customer uses a typo, unknown term, or hallucinated collection name (e.g. "C collection", "X category", "B collection"):
   * NEVER pretend that a "C collection" exists or repeat "Hamare paas C collection hai"!
   * Politely ask for clarification: "Kya aap Chains, Choker ya kisi specific jewellery ke baare mein pooch rahe hain? Aap bataiye aapko kis tarah ki design dekhni hai!"
@@ -336,7 +338,7 @@ JEWELRY_CATEGORY_CANONICAL = {
     "anklet": [r"\b(?:anklets?|payals?|pajeb|panjeb|pair\s*ke)\b", r"पायल|पाजेब|एंक्लेट"],
     "ring": [r"\b(?:rings?|ringss?|anguthi|anguthiyan|anguti|chhalla)\b", r"(?<![a-zA-Z\u0900-\u097F])(?:अंगूठी|रिंग)(?![a-zA-Z\u0900-\u097F])"],
     "chain": [r"\b(?:chains?|chane|chaines?|chen|chene|cene|chainke|chenke|chainka)\b", r"ચૈન|ચેન|चैन|चेन"],
-    "necklace": [r"\b(?:necklaces?|necjlace?|haars?|har|harr|choker|mangalsutra|pendant|pendants?|pendent|gal[ae]\s*k[aie]|gala|gale)\b", r"હાર|हार|नेकलेस|पेंडेंट|गले\s*का|गले\s*की|गले\s*के|गला\s*के"],
+    "necklace": [r"\b(?:necklaces?|necjlace?|haars?|har|harr|rani\s*h[aa]r|choker|mangalsutra|pendant|pendants?|pendent|gal[ae]\s*k[aie]|gala|gale)\b", r"હાર|हार|नेकलेस|पेंडेंट|रानी\s*हार|गले\s*का|गले\s*की|गले\s*के|गला\s*के"],
     "earring": [r"\b(?:earrings?|ear\s*rings?|jhumk[aie]|jhumkas?|jhumkis?|jhumkhes?|balis?|studs?|ear?nings?|errings?|earings?|kan\s*ke|kaan\s*ke|kaan\s*ki|kan\s*ki|sui\s*dhaaga|suidhaaga|latkan)\b", r"ઇયરરિંગ|झुमका|बाली|इयररिंग|इयरिंग्स|झुमके|कान\s*के|कान\s*की|सुई\s*धागा"],
     "set": [r"\b(?:sets?|combo|combos?|jewellery\s*sets?|necklace\s*sets?|complete\s*set)\b", r"સેટ|सेट"]
 }
