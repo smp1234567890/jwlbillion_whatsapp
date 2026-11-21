@@ -716,8 +716,12 @@ def _call_gemini_semantic_match(
             "   - Understand customer queries in ANY language or dialect (Hindi, Gujarati, Hinglish, English, Gujlish, etc.).\n"
             "   - Strictly match GENDER: If customer is female or asks for Women's/Ladies jewellery ('women's chain', 'ladies chain', 'ladies ke liye'), NEVER recommend products with 'For Men's' or Men's tags! If they ask for Men's/Gents jewellery, recommend only Men's designs.\n"
             "   - For 'Women's Chain': Our catalog has 'Golden Grace Gold-Plated Chain Necklace for Women' (ID 8692233076908). Always prioritize this! If providing another option, include a delicate pendant chain necklace and explain: 'Ladies ke liye hamare paas Golden Grace Minimalist Chain available hai. Saath hi agar aapko chain ke saath delicate pendant pasand hai, toh yeh option bhi behad pyara hai!'. NEVER show Men's Chains for women.\n"
-            "3. Curated Choice Architecture (Rule of 2 Options):\n"
-            "   - Do NOT overwhelm the customer with many products! Show maximum 1 or 2 distinct curated options in matched_product_ids.\n"
+            "3. Curated Choice Architecture (Rule of 2 Options) & Broad Catalog Inquiries:\n"
+            "   - When customer asks broadly for 'collections bhejiye', 'kuch bhi bhejiye', 'designs bhejo', or 'all items' WITHOUT naming a category or gender:\n"
+            "     * DO NOT dump women's pendant necklaces blindly!\n"
+            "     * Instead, warmly welcome them and ask a quick qualifying question: 'Hamare paas Men aur Women dono ke liye chains, necklaces, earrings, kadas aur rings ka bohot sundar collection hai! Aap apne liye dekh rahe hain ya gifting ke liye, aur kis category mein dekhna chahenge?'\n"
+            "     * Set matched_product_ids to [] (empty) so no random photos are sent before knowing what they actually want.\n"
+            "   - When a specific category or gender IS known: Show maximum 1 or 2 distinct curated options in matched_product_ids.\n"
             "   - Position them smartly (e.g. 'Ek daily lightweight wear ke liye, aur dusra special occasion ke liye').\n"
             "4. Value Justification Before Price (When Asked for Price):\n"
             "   - DO NOT quote prices unless the customer asks for price, rate, cost, or prize!\n"
@@ -1027,19 +1031,20 @@ def generate_qwen_reply(
         )
         return {"status": "success", "reply": welcome_hinglish, "model": "default-greeting"}
 
-    # 0b. Fast-Path for Generic Photo Requests without category ("Pic bhejiye", "Photos bhejo", "Design dikhao", "aap design bhje")
+    # 0b. Fast-Path for Generic Photo/Collection Requests without category ("Pic bhejiye", "Photos bhejo", "Design dikhao", "jo bhi collection Hai bhejiye")
     # Only trigger if the customer has NO prior context in chat history AND did NOT recently send an image.
     # If the customer already has context or sent an image, let Gemini inspect history/image directly!
     has_image_in_history = bool(chat_history and ("[IMAGE]" in chat_history or "[Customer shared photo" in chat_history))
     is_generic_photo_request = (
-        bool(re.search(r"\b(?:designs?|dijan|डिज़ाइन|डिजाइन|फोटो|photo|photos?|pics?|tasveer)\b", q_clean, re.I))
+        bool(re.search(r"\b(?:designs?|dijan|डिज़ाइन|डिजाइन|फोटो|photo|photos?|pics?|tasveer|collection|collections)\b", q_clean, re.I))
         and bool(re.search(r"\b(?:bhej\w*|bhj\w*|dikha\w*|dekha\w*|send|share|karo|do|दिखाओ|भेजो|दीजिए|दे)\b", q_clean, re.I))
         and not any(re.search(pat, q_clean, re.I) for pats in JEWELRY_CATEGORY_CANONICAL.values() for pat in pats)
         and not has_prior_context
         and not has_image_in_history
     )
     if is_generic_photo_request:
-        photo_ask = "Haan ji, bilkul share karti hoon! Aapko kis category ke designs dekhne hain — jaise Earrings, Necklaces/Chains, Bangles, ya Bracelets?"
+        prefix = f"Namaste {first_name} ji! " if first_name else "Namaste ji! "
+        photo_ask = f"{prefix}Hamare paas Men aur Women dono ke liye gold-plated jewellery ka bohot hi shaandaar collection hai. Aap kis category mein dekhna chahenge — jaise Chains, Necklaces, Earrings, ya Men's Kadas?"
         return {"status": "success", "reply": photo_ask, "model": "playbook"}
 
     # 0c. Fast-Path for Acknowledgements, Sign-offs & Thank Yous ("ok thanks", "thank you", "dhanyawad", "bye", "by", "byy")
