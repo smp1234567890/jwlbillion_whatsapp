@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 import config
 import models
 from services.shopify_service import fetch_shopify_products
+from services.hinglish_dictionary import detect_categories, detect_materials, is_hinglish_or_indic
 
 
 def _clean_product_photo(product: dict) -> Optional[str]:
@@ -385,9 +386,11 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
         customer_history_text = " ".join(customer_history_lines).lower()
         q_lower = (customer_query or "").lower()
 
-        # 1. Detect categories requested in current query first
-        query_categories = set()
+        # 1. Detect categories requested in current query first using Hinglish dictionary
+        query_categories = set(detect_categories(q_lower))
         for cat_name, patterns in JEWELRY_CATEGORY_CANONICAL.items():
+            if cat_name in query_categories:
+                continue
             for pat in patterns:
                 if re.search(pat, q_lower, re.IGNORECASE):
                     query_categories.add(cat_name)
@@ -396,7 +399,10 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
         # Fallback to customer's past statements only if current query mentions no category
         history_categories = set()
         if not query_categories and customer_history_text:
+            history_categories = set(detect_categories(customer_history_text))
             for cat_name, patterns in JEWELRY_CATEGORY_CANONICAL.items():
+                if cat_name in history_categories:
+                    continue
                 for pat in patterns:
                     if re.search(pat, customer_history_text, re.IGNORECASE):
                         history_categories.add(cat_name)
@@ -1353,7 +1359,9 @@ def generate_qwen_reply(
         lang_pref = "Odia (reply in polite Odia)"
     elif re.search(r"\b(?:kem\s*cho|majama|su\s*che|batao|karvu|tamare|tamne|shu|che|nathi|joye|chhe)\b", customer_query, re.I):
         lang_pref = "Gujarati (in Roman script / Gujlish)"
-    elif re.search(r"^[a-zA-Z0-9\s\.,!\?']+$", customer_query) and not any(bool(re.search(p, combined_convo.lower(), re.I)) for p in HINDI_PATTERNS):
+    elif is_hinglish_or_indic(combined_convo) or any(bool(re.search(p, combined_convo.lower(), re.I)) for p in HINDI_PATTERNS):
+        lang_pref = "Conversational Hinglish (Hindi in Roman script)"
+    elif re.search(r"^[a-zA-Z0-9\s\.,!\?']+$", customer_query):
         lang_pref = "English (reply in warm, professional English)"
     else:
         lang_pref = "Conversational Hinglish (Hindi in Roman script)"
