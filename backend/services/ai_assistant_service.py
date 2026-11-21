@@ -77,17 +77,39 @@ MALE_INDIAN_NAMES = {
 }
 
 
+RELIGIOUS_AND_SLOGAN_PATTERNS = [
+    r'\b(?:jai\s+shree?\s+ram|jai\s+sri\s+ram|jay\s+shree?\s+ram|jai\s+mata\s+di|jai\s+bholenath|har\s+har\s+mahadev|om\s+namah\s+shivay|jai\s+bajrangbali|jai\s+hanuman|shree?\s+radhe|shri\s+radhey?|shri\s+krishna|jai\s+jinendra|radhe\s+radhe|radhe\s+krishna|sita\s+ram|waheguru|bismillah|alhamdulillah|mashallah)\b',
+    r'\b(?:love\s+you|miss\s+you|attitude|king|queen|alone|broken|silent|devil|killer)\b'
+]
+
+
 def extract_clean_first_name(raw_name: Optional[str]) -> Optional[str]:
     """
-    Extracts a genuine first name from WhatsApp contact name or profile name.
-    Strictly filters out emojis, status slogans (e.g. 'love you ma'), phone numbers, and generic strings.
+    Extracts a genuine human first name from WhatsApp contact name or profile name.
+    Strictly filters out:
+    1. Religious phrases and slogans (e.g. 'Jai Shree Ram', 'Shri Radhe', 'Har Har Mahadev').
+    2. Status expressions (e.g. 'love you ma', 'attitude boy').
+    3. Business, occupation, or professional suffixes.
+    4. Numbers, emojis, and system placeholder names.
     """
     if not raw_name:
         return None
     raw_str = raw_name.strip()
     if not raw_str:
         return None
-    tokens = raw_str.split()
+
+    # Filter out entire devotional slogans or status lines
+    for pat in RELIGIOUS_AND_SLOGAN_PATTERNS:
+        if re.search(pat, raw_str, re.I):
+            return None
+
+    # Strip out trailing occupation or title words if someone put 'RITU HEMNANI TEACHER' or 'DR AMIT'
+    cleaned_full = re.sub(
+        r'\b(?:teacher|advocate|doctor|dr|prof|professor|engineer|ca|lawyer|adv|trader|traders|enterprise|enterprises|jewellers|store|shop)\b',
+        '', raw_str, flags=re.I
+    ).strip()
+
+    tokens = cleaned_full.split()
     first_token = tokens[0] if tokens else ""
     # Strip any special symbols or non-alpha unicode
     clean = re.sub(r'[^a-zA-Z\u0900-\u097F\u0A80-\u0AFF]', '', first_token)
@@ -95,12 +117,18 @@ def extract_clean_first_name(raw_name: Optional[str]) -> Optional[str]:
         return None
     if re.search(r'\d', clean):
         return None
+
     bad_tokens = {
         'user', 'guest', 'customer', 'support', 'whatsapp', 'lead', 'love', 'ji', 'sir',
-        'madam', 'unknown', 'none', 'admin', 'jwl', 'billion', 'shop', 'order', 'call'
+        'madam', 'unknown', 'none', 'admin', 'jwl', 'billion', 'shop', 'order', 'call',
+        'jai', 'jay', 'shri', 'shree', 'har', 'omkar', 'shiva', 'ram', 'radhe', 'krishna'
     }
-    if clean.lower() in bad_tokens:
+    if clean.lower() in bad_tokens and len(tokens) == 1:
         return None
+    # If the first word is 'jai', 'shri', 'shree' even without matching the full phrase, don't use it as a person's first name
+    if clean.lower() in {'jai', 'jay', 'shri', 'shree', 'har'}:
+        return None
+
     return clean.capitalize()
 
 
