@@ -1361,11 +1361,11 @@ def generate_qwen_reply(
         lang_pref = "Odia (reply in polite Odia)"
     elif re.search(r"\b(?:kem\s*cho|majama|su\s*che|batao|karvu|tamare|tamne|shu|che|nathi|joye|chhe)\b", customer_query, re.I):
         lang_pref = "Gujarati (in Roman script / Gujlish)"
-    elif is_hinglish_or_indic(combined_convo) or any(bool(re.search(p, combined_convo.lower(), re.I)) for p in HINDI_PATTERNS):
-        lang_pref = "Conversational Hinglish (Hindi in Roman script)"
-    elif re.search(r"^[a-zA-Z0-9\s\.,!\?']+$", customer_query):
+    # Only speak English if the customer explicitly wrote full multi-word English sentences (not just 'hi', 'pic', 'hello', 'ok')
+    elif re.search(r"\b(?:can you|could you|please show|do you have|i want|looking for|what is the price|how much|send me|tell me)\b", customer_query, re.I):
         lang_pref = "English (reply in warm, professional English)"
     else:
+        # Default for Indian WhatsApp customers is always warm conversational Hinglish (Hindi in English letters)
         lang_pref = "Conversational Hinglish (Hindi in Roman script)"
 
     prompt_parts = []
@@ -1396,54 +1396,55 @@ def generate_qwen_reply(
     full_prompt = "\n\n".join(prompt_parts)
 
     # 4. Generate sales reply via Tiered Multi-AI Hierarchy:
-    # ── Tier 1: OpenAI ChatGPT (Best sales, strict instruction following, objection handling) ──
+    # ── Tier 1: Primary Google Gemini Flash (Native Hinglish & Multimodal) ──
     answer = None
-    used_model = getattr(config, "OPENAI_MODEL", "gpt-4o-mini")
-    openai_resp = _call_openai_api(SALES_SYSTEM_PROMPT, full_prompt)
-    if openai_resp:
-        answer = openai_resp
+    used_model = getattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
+    gemini_resp = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt)
+    if gemini_resp:
+        answer = gemini_resp
     else:
-        # ── Tier 2: Primary Google Gemini (High-speed, long catalog context) ──
-        logger.info("[AI Service] OpenAI unavailable or failed; failing over to Primary Gemini...")
-        used_model = getattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
-        gemini_resp = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt)
-        if gemini_resp:
-            answer = gemini_resp
-        else:
-            # ── Tier 3: Secondary Google Gemini Fallback Key ──
-            fallback_gemini_key = getattr(config, "GEMINI_FALLBACK_API_KEY", None)
-            if fallback_gemini_key:
-                logger.info("[AI Service] Primary Gemini rate-limited; trying Secondary Gemini key...")
-                gemini_resp_2 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key)
-                if gemini_resp_2:
-                    answer = gemini_resp_2
+        # ── Tier 1b: Secondary Google Gemini Fallback Key ──
+        fallback_gemini_key = getattr(config, "GEMINI_FALLBACK_API_KEY", None)
+        if fallback_gemini_key:
+            logger.info("[AI Service] Primary Gemini unavailable; trying Secondary Gemini key...")
+            gemini_resp_2 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key)
+            if gemini_resp_2:
+                answer = gemini_resp_2
 
-            # ── Tier 3b: Tertiary Google Gemini Fallback Key (3rd key) ──
-            if not answer:
-                fallback_gemini_key_2 = getattr(config, "GEMINI_FALLBACK_API_KEY_2", None)
-                if fallback_gemini_key_2:
-                    logger.info("[AI Service] Secondary Gemini rate-limited; trying 3rd Gemini key...")
-                    gemini_resp_3 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_2)
-                    if gemini_resp_3:
-                        answer = gemini_resp_3
+        # ── Tier 1c: Tertiary Google Gemini Fallback Key (3rd key) ──
+        if not answer:
+            fallback_gemini_key_2 = getattr(config, "GEMINI_FALLBACK_API_KEY_2", None)
+            if fallback_gemini_key_2:
+                logger.info("[AI Service] Secondary Gemini rate-limited; trying 3rd Gemini key...")
+                gemini_resp_3 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_2)
+                if gemini_resp_3:
+                    answer = gemini_resp_3
 
-            # ── Tier 3c: Quaternary Google Gemini Fallback Key (4th key) ──
-            if not answer:
-                fallback_gemini_key_3 = getattr(config, "GEMINI_FALLBACK_API_KEY_3", None)
-                if fallback_gemini_key_3:
-                    logger.info("[AI Service] 3rd Gemini rate-limited; trying 4th Gemini key...")
-                    gemini_resp_4 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_3)
-                    if gemini_resp_4:
-                        answer = gemini_resp_4
+        # ── Tier 1d: Quaternary Google Gemini Fallback Key (4th key) ──
+        if not answer:
+            fallback_gemini_key_3 = getattr(config, "GEMINI_FALLBACK_API_KEY_3", None)
+            if fallback_gemini_key_3:
+                logger.info("[AI Service] 3rd Gemini rate-limited; trying 4th Gemini key...")
+                gemini_resp_4 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_3)
+                if gemini_resp_4:
+                    answer = gemini_resp_4
 
-            # ── Tier 3d: Quinary Google Gemini Fallback Key (5th key) ──
-            if not answer:
-                fallback_gemini_key_4 = getattr(config, "GEMINI_FALLBACK_API_KEY_4", None)
-                if fallback_gemini_key_4:
-                    logger.info("[AI Service] 4th Gemini rate-limited; trying 5th Gemini key...")
-                    gemini_resp_5 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_4)
-                    if gemini_resp_5:
-                        answer = gemini_resp_5
+        # ── Tier 1e: Quinary Google Gemini Fallback Key (5th key) ──
+        if not answer:
+            fallback_gemini_key_4 = getattr(config, "GEMINI_FALLBACK_API_KEY_4", None)
+            if fallback_gemini_key_4:
+                logger.info("[AI Service] 4th Gemini rate-limited; trying 5th Gemini key...")
+                gemini_resp_5 = _call_gemini_api(SALES_SYSTEM_PROMPT, full_prompt, api_key_override=fallback_gemini_key_4)
+                if gemini_resp_5:
+                    answer = gemini_resp_5
+
+    # ── Tier 2: OpenAI ChatGPT Fallback (Strict instruction following) ──
+    if not answer:
+        logger.info("[AI Service] Gemini engines unavailable; falling back to OpenAI ChatGPT...")
+        openai_resp = _call_openai_api(SALES_SYSTEM_PROMPT, full_prompt)
+        if openai_resp:
+            answer = openai_resp
+            used_model = getattr(config, "OPENAI_MODEL", "gpt-4o-mini")
 
     if not answer:
         # ── Tier 4: Groq High-Speed LPU Failover (0.2s sub-second response) ──
