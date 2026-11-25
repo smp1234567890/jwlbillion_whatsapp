@@ -1053,8 +1053,8 @@ def generate_qwen_reply(
     first_name = extract_clean_first_name(raw_contact_name)
     inferred_gender = infer_gender_from_name(first_name)
 
-    # Retrieve recent chat history early so we know if the customer already defined what they want!
-    chat_history = get_recent_chat_history(customer_phone, db, limit=15) if (customer_phone and db) else ""
+    # Retrieve recent chat history (up to 30 messages) so the AI has complete conversation context
+    chat_history = get_recent_chat_history(customer_phone, db, limit=30) if (customer_phone and db) else ""
 
     # Check if the customer previously stated their desired items in chat history
     has_prior_context = bool(chat_history and any(
