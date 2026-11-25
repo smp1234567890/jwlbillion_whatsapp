@@ -109,6 +109,71 @@ function extractProductAttributes(product) {
   const variantSkus = variants.map((v) => v.sku).filter(Boolean);
   const sku = product.sku || variantSkus.join(", ") || (product.id ? String(product.id) : "-");
 
+  // Packing Size / Quantity extraction
+  let packingSize = "";
+
+  // 1. Check options for Size or Pack
+  if (Array.isArray(product.options)) {
+    const sizeOpt = product.options.find(
+      (o) => o.name && /size|pack|quantity|dimension|net qty/i.test(o.name)
+    );
+    if (sizeOpt && sizeOpt.values?.length) {
+      const validVals = sizeOpt.values.filter((v) => v && v !== "Default Title");
+      if (validVals.length) {
+        packingSize = validVals.join(", ");
+      }
+    }
+  }
+
+  // 2. Check Package Includes / Contains / Pack Contains in description
+  if (!packingSize) {
+    const pkgMatch = cleanDesc.match(
+      /(?:Package\s*Includes?|Package\s*Contains|Pack\s*Contains|Box\s*Contains|Items?\s*Included|Net\s*Quantity)\s*[:#-]?\s*([^🎁✨🔍\n•|]+)/i
+    );
+    if (pkgMatch && pkgMatch[1]) {
+      let val = pkgMatch[1].trim();
+      val = val.replace(/(?:Care Instructions|Jewellery Care|Product Details|Brand:|Style:).*$/i, "").trim();
+      val = val.split(/[🎁✨🔍\n•|]/)[0].trim();
+      if (val.length > 45) {
+        val = val.slice(0, 45).trim();
+      }
+      if (val) {
+        packingSize = val;
+      }
+    }
+  }
+
+  // 3. Check Pack of N or Set of N
+  if (!packingSize) {
+    const packMatch = fullText.match(
+      /\b(pack\s*of\s*\d+|set\s*of\s*\d+|\d+\s*pcs?|\d+\s*pieces?|1\s*pair\s*\(\d+\s*earrings?\)|1\s*pair)\b/i
+    );
+    if (packMatch && packMatch[1]) {
+      packingSize = packMatch[1].replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+  }
+
+  // 4. Fallback based on product category & title
+  if (!packingSize) {
+    const lowerTitle = title.toLowerCase();
+    const lowerType = (product.product_type || "").toLowerCase();
+    if (lowerType.includes("set") || lowerTitle.includes("necklace set")) {
+      packingSize = "1 Set (1 Necklace + 1 Pair Earrings)";
+    } else if (lowerType.includes("earring") || lowerTitle.includes("earring")) {
+      packingSize = "1 Pair (2 Earrings)";
+    } else if (lowerType.includes("bangle") || lowerTitle.includes("bangle") || lowerTitle.includes("kada")) {
+      packingSize = "1 Piece / Bangle";
+    } else if (lowerType.includes("watch") || lowerTitle.includes("watch")) {
+      packingSize = "1 Piece (1 Watch)";
+    } else if (lowerType.includes("ring") || lowerTitle.includes("ring")) {
+      packingSize = "1 Piece (1 Ring)";
+    } else if (lowerTitle.includes("mangalsutra")) {
+      packingSize = "1 Piece (1 Mangalsutra)";
+    } else {
+      packingSize = "1 Piece";
+    }
+  }
+
   // Costing Amount & Listing Amount
   // In retail/e-commerce:
   // Listing Amount = Selling / Catalog Listing Price (first variant price)
@@ -132,6 +197,7 @@ function extractProductAttributes(product) {
   return {
     material,
     colour,
+    packingSize,
     sku,
     costingAmount,
     listingAmount,
@@ -237,6 +303,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
         "product name",
         "product material",
         "product colour",
+        "packing size",
         "SKU Ids.",
         "Costing Amount",
         "Listing Amount",
@@ -262,6 +329,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           escapeCell(p.title || ""),
           escapeCell(attr.material),
           escapeCell(attr.colour),
+          escapeCell(attr.packingSize),
           escapeCell(attr.sku),
           escapeCell(attr.costingAmount),
           escapeCell(attr.listingAmount),
@@ -514,6 +582,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                   <th className="py-3 px-4 min-w-[220px]">Product Name</th>
                   <th className="py-3 px-3 min-w-[140px]">Product Material</th>
                   <th className="py-3 px-3 min-w-[120px]">Product Colour</th>
+                  <th className="py-3 px-3 min-w-[140px]">Packing Size</th>
                   <th className="py-3 px-3 min-w-[130px]">SKU Ids.</th>
                   <th className="py-3 px-3 min-w-[110px] text-right">Costing Amount</th>
                   <th className="py-3 px-3 min-w-[110px] text-right">Listing Amount</th>
@@ -568,6 +637,13 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                       <td className="py-3 px-3 text-gray-700">
                         <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200/60 font-medium">
                           {attr.colour}
+                        </span>
+                      </td>
+
+                      {/* Packing Size */}
+                      <td className="py-3 px-3 text-gray-700">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200/60 font-medium text-[11px]">
+                          {attr.packingSize}
                         </span>
                       </td>
 
