@@ -586,19 +586,36 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
                 boost = -15
             return (relevance + boost, -abs(pr - 750))
 
-        # If customer asks for "dusra", "aur", "other", "next", deprioritize or exclude items already shown in chat history!
-        is_another_request = bool(re.search(r"\b(?:dusra|dusri|doosra|doosri|aur\s*dikhao|aur\s*dekhao|aur\s*dekhna|aur\s*dekhana|aur\s*bhejo|aur\s*batao|next|another|other|different|more)\b", q_lower))
+        # 2b. Negation handling: e.g., "diamond mein nahin", "no stones", "without diamond"
+        diamond_negated = bool(re.search(
+            r"\b(?:diamond|ad|stone|stones|crystal|american\s*diamond)\s*(?:mein\s*)?(?:nahi|nahin|not|mat|no|without|bina)\b|"
+            r"\b(?:no|without|bina)\s*(?:diamond|ad|stone|stones|crystal)\b",
+            q_lower, re.I
+        ))
+        if diamond_negated:
+            valid_matches = [
+                (score, prod) for score, prod in valid_matches
+                if not re.search(r"\b(?:diamond|american\s*diamond|ad|stone|crystal|cz)\b", f"{prod.get('title', '')} {' '.join(prod.get('tags', []))}", re.I)
+            ] or valid_matches
+
+        # 3. Strict deduplication when customer asks for "aur bhejiye", "dusra", "next", "more"
+        is_another_request = bool(re.search(r"\b(?:dusra|dusri|doosra|doosri|aur|next|another|other|different|more)\b", q_lower))
         if is_another_request and chat_history:
-            # Filter out or push down products whose titles already appeared in the conversation history
-            unseen_matches = []
-            seen_matches = []
-            for item in valid_matches:
-                p_title_clean = (item[1].get("title") or "").strip().lower()
-                if p_title_clean and p_title_clean in chat_history.lower():
-                    seen_matches.append((item[0] - 50, item[1]))
-                else:
-                    unseen_matches.append(item)
-            valid_matches = unseen_matches + seen_matches
+            chat_hist_lower = chat_history.lower()
+            unseen_matches = [
+                (score, prod) for score, prod in valid_matches
+                if (prod.get("title") or "").strip().lower() not in chat_hist_lower
+                and (prod.get("handle") or "").strip().lower() not in chat_hist_lower
+            ]
+            if unseen_matches:
+                valid_matches = unseen_matches
+        elif chat_history:
+            # Even in normal follow-up turns, strongly deprioritize already-shown products
+            chat_hist_lower = chat_history.lower()
+            valid_matches = [
+                (score - 100 if (prod.get("title") or "").strip().lower() in chat_hist_lower else score, prod)
+                for score, prod in valid_matches
+            ]
 
         valid_matches.sort(key=product_rank, reverse=True)
         top_matches = [m[1] for m in valid_matches[:3]]
@@ -1212,23 +1229,15 @@ def generate_qwen_reply(
             "model": "jhumki-alternative-playbook"
         }
 
-    # Only intercept occasion/use-case if no specific jewellery category or design request is mentioned
+    # Only intercept occasion/use-case if NO prior jewelry category exists anywhere in history
     has_specific_category = any(re.search(pat, q_clean, re.I) for pats in JEWELRY_CATEGORY_CANONICAL.values() for pat in pats)
 
-    if not has_specific_category and re.search(r"^\s*(?:daily\s*wear|office|regular|daily)\s*$", q_clean):
-        daily_reply = "Samajh gayi! Daily & office wear ke liye simple, lightweight aur classy pieces sabse best rehte hain. Main aapko kuch comfortable options share karti hoon."
-        return {"status": "success", "reply": daily_reply, "model": "playbook"}
-
-    if not has_specific_category and re.search(r"^\s*(?:party|wedding|shaadi|function|heavy|occasion)\s*$", q_clean):
-        party_reply = "Oh nice! Special occasions ke liye statement aur elegant designs kaafi suit karte hain. Aapko matching necklace set dekhna hai ya bracelet/earrings?"
-        return {"status": "success", "reply": party_reply, "model": "playbook"}
-
-    if not has_specific_category and re.search(r"^\s*(?:gift|gifting|kisi\s*ko\s*dena)\s*$", q_clean):
+    if not has_specific_category and not has_prior_context and re.search(r"^\s*(?:gift|gifting|kisi\s*ko\s*dena)\s*$", q_clean):
         gift_reply = "That's lovely! Kiske liye gift dekh rahe hain — sister, wife, mother ya kisi friend ke liye? Main unke taste ke according best options suggest karungi."
         return {"status": "success", "reply": gift_reply, "model": "playbook"}
 
-    # 0d. Fast-Path for generic "friend" or "friends"
-    if re.search(r"^\s*(?:dost|friend|friends|dosto|doston)\s*$", q_clean):
+    # 0d. Fast-Path for generic "friend" or "friends" (only when no prior category)
+    if not has_prior_context and re.search(r"^\s*(?:dost|friend|friends|dosto|doston)\s*$", q_clean):
         friend_reply = "Aapke dost ke liye gift dekhna toh bohot achha idea hai! Kya dost male hain ya female, aur unhe kis type ki jewelry pasand aayegi (jaise Men's Kada/Bracelet, Ring ya Chain)?"
         return {"status": "success", "reply": friend_reply, "model": "playbook"}
 
@@ -1253,8 +1262,6 @@ def generate_qwen_reply(
             gender_ask = "ચોક્કસ જી! તમે જેન્ટ્સ માટે જોઈ રહ્યા છો કે લેડીઝ માટે? જેથી હું તમને એકદમ પરફેક્ટ ડિઝાઇન્સ બતાવી શકું."
         elif re.search(r"[\u0900-\u097F]", customer_query):
             gender_ask = "बिल्कुल जी! आप जेंट्स के लिए देख रहे हैं या लेडीज के लिए? ताकि मैं आपको सही और बेस्ट डिज़ाइन दिखा सकूं।"
-        elif re.search(r"^[a-zA-Z0-9\s\.,!\?']+$", customer_query) and not any(bool(re.search(p, q_clean, re.I)) for p in HINDI_PATTERNS):
-            gender_ask = "Sure! Are you looking for men or women? So I can share the best designs for you."
         else:
             gender_ask = "Bilkul ji! Aap gents ke liye dekh rahe hain ya ladies ke liye? Taaki main aapko perfect designs dikha sakun."
         return {"status": "success", "reply": gender_ask, "model": "proactive-qualification"}
