@@ -247,8 +247,8 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           const attr = extractProductAttributes(p);
           const imgSrc = p.image_url || "";
           const imgTag = imgSrc
-            ? `<img src="${imgSrc}" alt="" style="width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; display: block;" crossorigin="anonymous" />`
-            : `<div style="width: 44px; height: 44px; background: #f3f4f6; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #9ca3af; text-align: center;">No Img</div>`;
+            ? `<img src="${imgSrc}" alt="" style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d5db; display: block; margin: 0 auto;" crossorigin="anonymous" />`
+            : `<div style="width: 76px; height: 76px; background: #f3f4f6; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9ca3af; text-align: center; margin: 0 auto;">No Img</div>`;
 
           return `
             <tr>
@@ -371,7 +371,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             <thead>
               <tr>
                 <th style="width: 30px; text-align: center;">Sr.</th>
-                <th style="width: 50px; text-align: center;">Image</th>
+                <th style="width: 85px; text-align: center;">Image</th>
                 <th style="min-width: 170px;">Product Name</th>
                 <th style="min-width: 95px;">Material</th>
                 <th style="min-width: 80px;">Colour</th>
@@ -447,7 +447,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
       // Columns definition
       worksheet.columns = [
         { header: "Sr No.", key: "sr_no", width: 8 },
-        { header: "Image", key: "image", width: 14 },
+        { header: "Image", key: "image", width: 22 },
         { header: "Product Name", key: "title", width: 34 },
         { header: "Product Material", key: "material", width: 22 },
         { header: "Product Colour", key: "colour", width: 18 },
@@ -500,7 +500,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           category: attr.categoryStr || "-"
         });
 
-        row.height = 56; // Room for image thumbnail
+        row.height = 80; // Room for larger image thumbnail
 
         // Styling cells
         row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
@@ -541,8 +541,8 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
 
               // Bounding box: Column B (col 1 in 0-index), row index (0-index)
               worksheet.addImage(imageId, {
-                tl: { col: 1.15, row: rowIndex - 1 + 0.1 },
-                ext: { width: 50, height: 50 },
+                tl: { col: 1.1, row: rowIndex - 1 + 0.08 },
+                ext: { width: 75, height: 75 },
                 editAs: "oneCell"
               });
             } catch (imgErr) {
