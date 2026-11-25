@@ -231,17 +231,10 @@ def track_and_redirect(
         db.rollback()
         logger.warning(f"Failed to record link click: {e}")
 
-    # 3. If click originated from chat, schedule polite follow-up after 20 seconds
-    # Cooldown check: ensures the customer does NOT receive the same follow-up if they tap the same link again within 1 hour
+    # 3. 20s link follow-up loop disabled by user request to prevent irritating customers
+    # (Customers prefer exploring product pages at their own pace without nagging bot reminders)
     if click_source == "chat" and recipient_phone:
-        now_ts = time.time()
-        dedup_key = (recipient_phone.replace("+", "").strip(), tracking_code)
-        last_triggered = _LINK_FOLLOWUP_LOCKS.get(dedup_key, 0)
-        if (now_ts - last_triggered) >= _LINK_FOLLOWUP_COOLDOWN_SECONDS:
-            _LINK_FOLLOWUP_LOCKS[dedup_key] = now_ts
-            background_tasks.add_task(_delayed_followup_after_click, recipient_phone, tracking_code, delay_seconds=20)
-        else:
-            logger.info(f"[Link Followup Skipped] Cooldown active for {recipient_phone} on tracking code {tracking_code}")
+        logger.info(f"[Link Click] Click recorded from {recipient_phone} on {tracking_code}. Follow-up loop disabled.")
 
     # 4. Add UTM parameters for Google Analytics / Shopify attribution if not already present
     sep = "&" if "?" in target_url else "?"

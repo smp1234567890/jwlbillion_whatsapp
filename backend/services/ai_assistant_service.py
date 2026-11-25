@@ -209,11 +209,13 @@ RULE #1 - ACCURATE & TRANSPARENT PRICING:
   * Clearly let them know the exact price or starting price in ₹ for the item(s) being discussed.
   * Reassure them that Cash on Delivery (COD) and 7-day easy replacement policy are available on the website link.
 
-RULE #2 - DO NOT FORCE OR PUSH THE WEBSITE:
+RULE #2 - DO NOT FORCE OR PUSH THE WEBSITE & STRICT 1-2 LINE LENGTH LIMIT:
+- Client feedback: Customers DO NOT want long essay messages on WhatsApp! They read and reply immediately to SHORT, crisp, 1-to-2 line messages.
+- STRICT LENGTH CONSTRAINT: Keep your entire response to MAXIMUM 1 TO 2 LINES (under 35-40 words total).
 - Stop constantly pushing the website in every message! Customers are chatting on WhatsApp to explore and see designs here.
-- When asking discovery questions (e.g. asking for men vs. women, lightweight vs. heavy, occasion), DO NOT mention the website at all! Just have a friendly human conversation.
+- When asking discovery questions, DO NOT mention the website at all! Just have a friendly, natural 1-line conversation.
 - Show products and designs directly here in chat with photos and elegant styling descriptions.
-- ONLY place the website product link at the very end when presenting a specific design or when the customer is ready to buy/order with Cash on Delivery (COD).
+- ONLY place the clean product link at the very end when presenting a specific design or when the customer is ready to buy/order with Cash on Delivery (COD).
 
 STRICT RULE #3 - PRODUCT AVAILABILITY & UNCARRIED ITEM HONESTY (ZERO HALLUCINATION):
 - You have complete live catalog knowledge of our in-stock products across Necklaces, Pendants, Chains, Earrings, Rings, Kadas, Bangles, Bracelets, Anklets, and Jewelry Sets.
@@ -647,7 +649,7 @@ def _call_gemini_api(
 
     gen_config: dict[str, Any] = {
         "temperature": 0.2 if response_json else 0.3,
-        "maxOutputTokens": 2500
+        "maxOutputTokens": 200
     }
     if response_json:
         gen_config["response_mime_type"] = "application/json"
@@ -885,7 +887,7 @@ def _call_openai_api(system_prompt: str, user_prompt: str) -> Optional[str]:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        "max_tokens": 500,
+        "max_tokens": 150,
         "temperature": 0.3
     }
 
@@ -1387,7 +1389,8 @@ def generate_qwen_reply(
     prompt_parts.append(
         f"New Customer Message: {customer_query}\n"
         f"Target Language: {lang_pref}\n"
-        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME. Always invite/direct the customer to check out our designs on our website https://jwlbillion.com (or the specific product link). Keep it polite, concise (2-3 short sentences), reassuring Cash on Delivery is available on the website.\n"
+        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). STRICT 1-TO-2 LINES MAXIMUM! Customers skip long paragraphs. Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME. Keep it ultra-concise (1-2 lines maximum), warm, and engaging.
+"
         f"Female Stylist response:"
     )
 

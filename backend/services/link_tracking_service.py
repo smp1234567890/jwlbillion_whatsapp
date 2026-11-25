@@ -41,9 +41,11 @@ def build_tracked_url(
     if source == "cart_recovery":
         return f"{TRACKING_BASE_URL}/r/cart_{clean_p}"
 
-    # Self-contained safe base64 URL encoding
-    target_b64 = base64.urlsafe_b64encode(target_url.encode("utf-8")).decode("utf-8").rstrip("=")
-    return f"{TRACKING_BASE_URL}/r/u_{clean_p}_{target_b64}"
+    # Return clean, direct product/store URL with lightweight attribution parameter
+    # No long base64 vercel strings that look like spam to customers!
+    sep = '&' if '?' in target_url else '?'
+    clean_target = target_url.rstrip('.,;:!?')
+    return f"{clean_target}{sep}utm_source=wa"
 
 
 def rewrite_text_links(
