@@ -1111,7 +1111,7 @@ def generate_qwen_reply(
         koi_nhi_reply = "Koi baat nahi ji! Jab bhi aapka mann ho ya kuch specific pasand aaye, aap aaram se bata sakte hain. Have a great day!"
         return {"status": "success", "reply": koi_nhi_reply, "model": "playbook"}
 
-    if re.search(r"^\s*(?:ok|okay|thik\s*hai|theek\s*hai|achha|acha|accha|h[ao]ji|hmm|hm)\s*!*\s*$", q_clean):
+    if not has_prior_context and re.search(r"^\s*(?:ok|okay|thik\s*hai|theek\s*hai|achha|acha|accha|h[ao]ji|hmm|hm)\s*!*\s*$", q_clean):
         ok_reply = "Bilkul ji! Aap araam se collection dekhiye, main yahin hoon."
         return {"status": "success", "reply": ok_reply, "model": "playbook"}
 
