@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
+import ExcelJS from "exceljs";
 import {
   ShoppingBag,
   Search,
@@ -413,6 +414,165 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
     }
   };
 
+  const [exportingXlsx, setExportingXlsx] = useState(false);
+
+  // Helper to fetch image buffer
+  const fetchImageArrayBuffer = async (url) => {
+    try {
+      const res = await fetch(url, { mode: "cors" });
+      if (!res.ok) return null;
+      return await res.arrayBuffer();
+    } catch {
+      return null;
+    }
+  };
+
+  // Export to true Excel (.xlsx) with embedded images
+  const exportToXLSX = async () => {
+    if (!filteredProducts.length) return;
+    setExportingXlsx(true);
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Scalifts WhatsApp CRM";
+      workbook.lastModifiedBy = "Scalifts WhatsApp CRM";
+      workbook.created = new Date();
+      workbook.modified = new Date();
+
+      const worksheet = workbook.addWorksheet("Product Listings", {
+        views: [{ state: "frozen", ySplit: 1 }]
+      });
+
+      // Columns definition
+      worksheet.columns = [
+        { header: "Sr No.", key: "sr_no", width: 8 },
+        { header: "Image", key: "image", width: 14 },
+        { header: "Product Name", key: "title", width: 34 },
+        { header: "Product Material", key: "material", width: 22 },
+        { header: "Product Colour", key: "colour", width: 18 },
+        { header: "Packing Size", key: "packing_size", width: 22 },
+        { header: "SKU Ids.", key: "sku", width: 18 },
+        { header: "Costing Amount", key: "costing", width: 16 },
+        { header: "Listing Amount", key: "listing", width: 16 },
+        { header: "Product Link", key: "link", width: 32 },
+        { header: "Tags", key: "tags", width: 24 },
+        { header: "Categories", key: "category", width: 18 }
+      ];
+
+      // Style header row
+      const headerRow = worksheet.getRow(1);
+      headerRow.height = 28;
+      headerRow.eachCell((cell) => {
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FF065F46" } // Emerald green
+        };
+        cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFD1D5DB" } },
+          left: { style: "thin", color: { argb: "FFD1D5DB" } },
+          bottom: { style: "medium", color: { argb: "FF047857" } },
+          right: { style: "thin", color: { argb: "FFD1D5DB" } }
+        };
+      });
+
+      // Populate rows and embed images
+      for (let i = 0; i < filteredProducts.length; i++) {
+        const p = filteredProducts[i];
+        const attr = extractProductAttributes(p);
+        const rowIndex = i + 2; // header is row 1
+
+        const row = worksheet.addRow({
+          sr_no: i + 1,
+          image: "", // placeholder for image
+          title: p.title || "",
+          material: attr.material || "-",
+          colour: attr.colour || "-",
+          packing_size: attr.packingSize || "-",
+          sku: attr.sku || "-",
+          costing: parseFloat(attr.costingAmount) || 0,
+          listing: parseFloat(attr.listingAmount) || 0,
+          link: attr.productLink || "",
+          tags: attr.tagsStr || "-",
+          category: attr.categoryStr || "-"
+        });
+
+        row.height = 56; // Room for image thumbnail
+
+        // Styling cells
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.alignment = { vertical: "middle", wrapText: true };
+          cell.font = { size: 9, color: { argb: "FF1F2937" } };
+          cell.border = {
+            bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+            right: { style: "thin", color: { argb: "FFE5E7EB" } }
+          };
+
+          // Currency formatting
+          if (colNumber === 8 || colNumber === 9) {
+            cell.numFmt = "₹#,##0.00";
+            cell.alignment = { vertical: "middle", horizontal: "right" };
+            if (colNumber === 9) {
+              cell.font = { bold: true, color: { argb: "FF047857" } };
+            }
+          }
+          if (colNumber === 1) {
+            cell.alignment = { vertical: "middle", horizontal: "center" };
+            cell.font = { bold: true, color: { argb: "FF6B7280" } };
+          }
+          if (colNumber === 7) {
+            cell.font = { name: "Courier New", size: 9 };
+          }
+        });
+
+        // Embed image if available
+        if (p.image_url) {
+          const buffer = await fetchImageArrayBuffer(p.image_url);
+          if (buffer) {
+            try {
+              const extension = p.image_url.includes(".png") ? "png" : "jpeg";
+              const imageId = workbook.addImage({
+                buffer: buffer,
+                extension: extension
+              });
+
+              // Bounding box: Column B (col 1 in 0-index), row index (0-index)
+              worksheet.addImage(imageId, {
+                tl: { col: 1.15, row: rowIndex - 1 + 0.1 },
+                ext: { width: 50, height: 50 },
+                editAs: "oneCell"
+              });
+            } catch (imgErr) {
+              console.warn("Failed to embed image for row", rowIndex, imgErr);
+            }
+          }
+        }
+      }
+
+      // Generate binary and trigger browser download
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const dateStr = new Date().toISOString().split("T")[0];
+      link.href = url;
+      link.download = `shopify_products_listing_${dateStr}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("XLSX Export error:", err);
+      alert("Failed to export Excel file: " + (err.message || "Unknown error"));
+    } finally {
+      setExportingXlsx(false);
+    }
+  };
+
   useEffect(() => {
     setViewMode(initialView);
   }, [initialView]);
@@ -619,6 +779,17 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           {/* Export Buttons */}
           <button
             type="button"
+            onClick={exportToXLSX}
+            disabled={loading || filteredProducts.length === 0 || exportingXlsx}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
+            title="Export products with images embedded to Excel (.xlsx)"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>{exportingXlsx ? "Generating Excel..." : "Export Excel (.xlsx)"}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={exportToPDF}
             disabled={loading || filteredProducts.length === 0 || exportingPdf}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
@@ -632,7 +803,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             type="button"
             onClick={exportToCSV}
             disabled={loading || filteredProducts.length === 0 || exporting}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
             title="Export products to CSV file"
           >
             <Download className="w-3.5 h-3.5" />
@@ -771,6 +942,15 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             </div>
             <div className="flex items-center gap-2">
               <button
+                onClick={exportToXLSX}
+                disabled={exportingXlsx || filteredProducts.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg transition"
+                title="Export with images to Excel (.xlsx)"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Export Excel</span>
+              </button>
+              <button
                 onClick={exportToPDF}
                 disabled={exportingPdf || filteredProducts.length === 0}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition"
@@ -782,7 +962,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               <button
                 onClick={exportToCSV}
                 disabled={exporting || filteredProducts.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
