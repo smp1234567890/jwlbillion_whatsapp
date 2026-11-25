@@ -649,7 +649,7 @@ def _call_gemini_api(
 
     gen_config: dict[str, Any] = {
         "temperature": 0.2 if response_json else 0.3,
-        "maxOutputTokens": 200
+        "maxOutputTokens": 1500 if response_json else 350
     }
     if response_json:
         gen_config["response_mime_type"] = "application/json"
