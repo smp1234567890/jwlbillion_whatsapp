@@ -13,10 +13,135 @@ import {
   CheckCircle2,
   XCircle,
   Copy,
-  Check
+  Check,
+  Download,
+  Table as TableIcon,
+  Grid as GridIcon,
+  FileSpreadsheet
 } from "lucide-react";
 
-export default function ShopifyProductsPage() {
+// Known Jewelry materials and colors for smart fallback extraction
+const KNOWN_MATERIALS = [
+  "American Diamond",
+  "Gold Plated",
+  "Silver Plated",
+  "Rose Gold",
+  "Brass",
+  "Copper",
+  "Sterling Silver",
+  "Alloy",
+  "Diamond",
+  "Cubic Zirconia",
+  "Pearl",
+  "Kundan",
+  "Oxidised",
+  "Stainless Steel",
+  "Beads"
+];
+
+const KNOWN_COLORS = [
+  "Rose Gold",
+  "Gold",
+  "Silver",
+  "White",
+  "Pink",
+  "Green",
+  "Blue",
+  "Red",
+  "Black",
+  "Yellow",
+  "Maroon",
+  "Ruby",
+  "Emerald",
+  "Multi-color"
+];
+
+function extractProductAttributes(product) {
+  const title = product.title || "";
+  const rawHtml = product.body_html || "";
+  const cleanDesc = rawHtml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const fullText = `${title} ${cleanDesc}`;
+
+  // Check product options or variants first
+  let material = "";
+  let colour = "";
+
+  if (Array.isArray(product.options)) {
+    const matOpt = product.options.find(
+      (o) => o.name && /material|metal/i.test(o.name)
+    );
+    if (matOpt && matOpt.values?.length) {
+      material = matOpt.values.join(", ");
+    }
+    const colOpt = product.options.find(
+      (o) => o.name && /color|colour/i.test(o.name)
+    );
+    if (colOpt && colOpt.values?.length) {
+      colour = colOpt.values.join(", ");
+    }
+  }
+
+  // Regex fallback from title & description
+  if (!material) {
+    const matchedMat = [];
+    KNOWN_MATERIALS.forEach((m) => {
+      const reg = new RegExp(`\\b${m}\\b`, "i");
+      if (reg.test(fullText)) {
+        matchedMat.push(m);
+      }
+    });
+    material = Array.from(new Set(matchedMat)).join(", ") || "Fashion Jewellery";
+  }
+
+  if (!colour) {
+    const matchedCol = [];
+    KNOWN_COLORS.forEach((c) => {
+      const reg = new RegExp(`\\b${c}\\b`, "i");
+      if (reg.test(fullText)) {
+        matchedCol.push(c);
+      }
+    });
+    colour = Array.from(new Set(matchedCol)).join(", ") || "Gold";
+  }
+
+  // SKU extraction: variant sku or fallback to product id
+  const variants = product.variants || [];
+  const variantSkus = variants.map((v) => v.sku).filter(Boolean);
+  const sku = product.sku || variantSkus.join(", ") || (product.id ? String(product.id) : "-");
+
+  // Costing Amount & Listing Amount
+  // In retail/e-commerce:
+  // Listing Amount = Selling / Catalog Listing Price (first variant price)
+  // Costing Amount = MRP / Compare at price or Purchase/Inventory cost
+  const listingAmount = product.price ? parseFloat(product.price).toFixed(2) : "0.00";
+  const costingAmount = product.compare_at_price
+    ? parseFloat(product.compare_at_price).toFixed(2)
+    : listingAmount;
+
+  // Tags
+  const tagsStr = Array.isArray(product.tags)
+    ? product.tags.join(", ")
+    : (product.tags || "");
+
+  // Categories
+  const categoryStr = product.product_type || "Jewellery";
+
+  // Product Link
+  const productLink = product.product_url || "";
+
+  return {
+    material,
+    colour,
+    sku,
+    costingAmount,
+    listingAmount,
+    tagsStr,
+    categoryStr,
+    productLink
+  };
+}
+
+export default function ShopifyProductsPage({ initialView = "grid" }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -25,6 +150,12 @@ export default function ShopifyProductsPage() {
   const [sortBy, setSortBy] = useState("newest"); // newest, price_asc, price_desc, title
   const [storeDomain, setStoreDomain] = useState("");
   const [copiedId, setCopiedId] = useState(null);
+  const [viewMode, setViewMode] = useState(initialView); // "grid" or "table"
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    setViewMode(initialView);
+  }, [initialView]);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -96,6 +227,71 @@ export default function ShopifyProductsPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  // CSV Export handler
+  const exportToCSV = () => {
+    if (!filteredProducts.length) return;
+    setExporting(true);
+    try {
+      const headers = [
+        "Sr No.",
+        "product name",
+        "product material",
+        "product colour",
+        "SKU Ids.",
+        "Costing Amount",
+        "Listing Amount",
+        "Product link",
+        "tags",
+        "Categories"
+      ];
+
+      const csvRows = [headers.join(",")];
+
+      filteredProducts.forEach((p, idx) => {
+        const attr = extractProductAttributes(p);
+
+        // Escape CSV field (escape internal double quotes and wrap in quotes)
+        const escapeCell = (val) => {
+          if (val === null || val === undefined) return '""';
+          const str = String(val).replace(/"/g, '""');
+          return `"${str}"`;
+        };
+
+        const row = [
+          idx + 1,
+          escapeCell(p.title || ""),
+          escapeCell(attr.material),
+          escapeCell(attr.colour),
+          escapeCell(attr.sku),
+          escapeCell(attr.costingAmount),
+          escapeCell(attr.listingAmount),
+          escapeCell(attr.productLink),
+          escapeCell(attr.tagsStr),
+          escapeCell(attr.categoryStr)
+        ];
+
+        csvRows.push(row.join(","));
+      });
+
+      const csvContent = "\uFEFF" + csvRows.join("\r\n"); // UTF-8 BOM for Excel compatibility
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const dateStr = new Date().toISOString().split("T")[0];
+      link.setAttribute("href", url);
+      link.setAttribute("download", `shopify_products_listing_${dateStr}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("CSV Export failed:", err);
+      alert("Failed to export CSV: " + (err.message || "Unknown error"));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Banner */}
@@ -107,10 +303,15 @@ export default function ShopifyProductsPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-gray-900">Shopify Live Catalog</h1>
+                <h1 className="text-xl font-bold text-gray-900">
+                  {viewMode === "table" ? "Shopify Products Listing" : "Shopify Live Catalog"}
+                </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                   Live Sync
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
+                  {filteredProducts.length} items
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
@@ -122,25 +323,69 @@ export default function ShopifyProductsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* View Toggle */}
+          <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                viewMode === "grid"
+                  ? "bg-white text-gray-900 shadow-xs"
+                  : "text-gray-500 hover:text-gray-900"
+              }`}
+              title="Grid Catalog View"
+            >
+              <GridIcon className="w-3.5 h-3.5" />
+              <span>Catalog</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                viewMode === "table"
+                  ? "bg-white text-emerald-700 shadow-xs"
+                  : "text-gray-500 hover:text-gray-900"
+              }`}
+              title="Tabular Listing View"
+            >
+              <TableIcon className="w-3.5 h-3.5" />
+              <span>Listing</span>
+            </button>
+          </div>
+
+          {/* Export CSV Button */}
           <button
+            type="button"
+            onClick={exportToCSV}
+            disabled={loading || filteredProducts.length === 0 || exporting}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
+            title="Export products to CSV file"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{exporting ? "Exporting..." : "Export CSV"}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={fetchProducts}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl transition cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl transition cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-600" : ""}`} />
-            <span>Refresh Catalog</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-600" : ""}`} />
+            <span>Refresh</span>
           </button>
+
           {storeDomain && (
             <a
               href={`https://${storeDomain}`}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-xs"
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-xs"
             >
-              <Store className="w-4 h-4" />
-              <span>Visit Online Store</span>
-              <ExternalLink className="w-3.5 h-3.5 ml-0.5 opacity-80" />
+              <Store className="w-3.5 h-3.5" />
+              <span>Visit Store</span>
+              <ExternalLink className="w-3 h-3 ml-0.5 opacity-80" />
             </a>
           )}
         </div>
@@ -208,20 +453,31 @@ export default function ShopifyProductsPage() {
         </div>
       )}
 
-      {/* Loading Skeleton Grid */}
+      {/* Loading Skeleton */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div key={idx} className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-xs animate-pulse">
-              <div className="w-full h-52 bg-gray-200" />
-              <div className="p-4 space-y-3">
-                <div className="h-4 bg-gray-200 rounded w-3/4" />
-                <div className="h-3 bg-gray-100 rounded w-1/2" />
-                <div className="h-5 bg-gray-200 rounded w-1/3 pt-2" />
-              </div>
+        viewMode === "table" ? (
+          <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs animate-pulse space-y-4">
+            <div className="h-6 bg-gray-200 rounded w-1/4" />
+            <div className="space-y-2">
+              {[...Array(6)].map((_, i) => (
+                <div key={i} className="h-10 bg-gray-100 rounded w-full" />
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div key={idx} className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-xs animate-pulse">
+                <div className="w-full h-52 bg-gray-200" />
+                <div className="p-4 space-y-3">
+                  <div className="h-4 bg-gray-200 rounded w-3/4" />
+                  <div className="h-3 bg-gray-100 rounded w-1/2" />
+                  <div className="h-5 bg-gray-200 rounded w-1/3 pt-2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : filteredProducts.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center shadow-xs">
           <div className="w-16 h-16 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto mb-3">
@@ -232,8 +488,175 @@ export default function ShopifyProductsPage() {
             Try adjusting your search keywords or clearing the category filter.
           </p>
         </div>
+      ) : viewMode === "table" ? (
+        /* Tabular Listing View matching requested columns */
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+            <div className="flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+              <h2 className="text-sm font-bold text-gray-800">Product Listing Table</h2>
+            </div>
+            <button
+              onClick={exportToCSV}
+              disabled={exporting || filteredProducts.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-gray-100/80 text-gray-700 border-b border-gray-200 uppercase font-semibold text-[11px] tracking-wider whitespace-nowrap">
+                  <th className="py-3 px-3 w-14 text-center">Sr No.</th>
+                  <th className="py-3 px-4 min-w-[220px]">Product Name</th>
+                  <th className="py-3 px-3 min-w-[140px]">Product Material</th>
+                  <th className="py-3 px-3 min-w-[120px]">Product Colour</th>
+                  <th className="py-3 px-3 min-w-[130px]">SKU Ids.</th>
+                  <th className="py-3 px-3 min-w-[110px] text-right">Costing Amount</th>
+                  <th className="py-3 px-3 min-w-[110px] text-right">Listing Amount</th>
+                  <th className="py-3 px-3 min-w-[130px] text-center">Product Link</th>
+                  <th className="py-3 px-4 min-w-[160px]">Tags</th>
+                  <th className="py-3 px-3 min-w-[130px]">Categories</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredProducts.map((p, idx) => {
+                  const attr = extractProductAttributes(p);
+                  const isCopied = copiedId === p.id;
+                  return (
+                    <tr
+                      key={p.id || idx}
+                      className="hover:bg-emerald-50/30 transition-colors duration-150"
+                    >
+                      {/* 1. Sr No. */}
+                      <td className="py-3 px-3 text-center font-medium text-gray-500">
+                        {idx + 1}
+                      </td>
+
+                      {/* 2. Product Name */}
+                      <td className="py-3 px-4 font-semibold text-gray-900">
+                        <div className="flex items-center gap-2.5">
+                          {p.image_url ? (
+                            <img
+                              src={p.image_url}
+                              alt=""
+                              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-gray-100 shrink-0 flex items-center justify-center text-gray-400">
+                              <ShoppingBag className="w-4 h-4" />
+                            </div>
+                          )}
+                          <span className="line-clamp-2" title={p.title}>
+                            {p.title}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 3. Product Material */}
+                      <td className="py-3 px-3 text-gray-700">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200/60 font-medium">
+                          {attr.material}
+                        </span>
+                      </td>
+
+                      {/* 4. Product Colour */}
+                      <td className="py-3 px-3 text-gray-700">
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200/60 font-medium">
+                          {attr.colour}
+                        </span>
+                      </td>
+
+                      {/* 5. SKU Ids. */}
+                      <td className="py-3 px-3 font-mono text-[11px] text-gray-600">
+                        <span className="px-1.5 py-0.5 bg-gray-100 rounded border border-gray-200 font-semibold">
+                          {attr.sku}
+                        </span>
+                      </td>
+
+                      {/* 6. Costing Amount */}
+                      <td className="py-3 px-3 text-right font-bold text-gray-700">
+                        ₹{parseFloat(attr.costingAmount).toLocaleString("en-IN")}
+                      </td>
+
+                      {/* 7. Listing Amount */}
+                      <td className="py-3 px-3 text-right font-extrabold text-emerald-700">
+                        ₹{parseFloat(attr.listingAmount).toLocaleString("en-IN")}
+                      </td>
+
+                      {/* 8. Product Link */}
+                      <td className="py-3 px-3 text-center">
+                        {attr.productLink ? (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(attr.productLink, p.id)}
+                              className="p-1 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded border border-gray-200 transition"
+                              title="Copy Product Link"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <a
+                              href={attr.productLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded border border-gray-200 transition"
+                              title="Open Product Page"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </td>
+
+                      {/* 9. Tags */}
+                      <td className="py-3 px-4 text-gray-600">
+                        {p.tags && p.tags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {p.tags.slice(0, 2).map((t, i) => (
+                              <span
+                                key={i}
+                                className="text-[10px] bg-gray-50 text-gray-600 px-1.5 py-0.5 rounded border border-gray-200"
+                              >
+                                #{t}
+                              </span>
+                            ))}
+                            {p.tags.length > 2 && (
+                              <span className="text-[10px] text-gray-400">
+                                +{p.tags.length - 2}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </td>
+
+                      {/* 10. Categories */}
+                      <td className="py-3 px-3 text-gray-800">
+                        <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-900 border border-purple-200/60 font-semibold text-[10px]">
+                          {attr.categoryStr}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
-        /* Products Grid */
+        /* Products Grid Catalog */
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {filteredProducts.map((p) => {
             const isCopied = copiedId === p.id;
@@ -367,4 +790,3 @@ export default function ShopifyProductsPage() {
     </div>
   );
 }
-

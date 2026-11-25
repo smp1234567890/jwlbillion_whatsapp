@@ -271,6 +271,10 @@ def fetch_shopify_products(limit: int = 250) -> Dict[str, Any]:
                     product_handle = p.get("handle") or ""
                     shop_url = f"https://{public_domain}/products/{product_handle}" if product_handle else None
 
+                    # Extract options, all skus, and raw body description
+                    all_skus = [v.get("sku") for v in variants if v.get("sku")]
+                    first_sku = first_var.get("sku") or (all_skus[0] if all_skus else str(p.get("id") or ""))
+
                     formatted.append({
                         "id": p.get("id"),
                         "title": p.get("title"),
@@ -286,7 +290,12 @@ def fetch_shopify_products(limit: int = 250) -> Dict[str, Any]:
                         "all_images": [img.get("src") for img in images if img.get("src")],
                         "published_at": p.get("published_at"),
                         "created_at": p.get("created_at"),
-                        "product_url": shop_url
+                        "product_url": shop_url,
+                        "body_html": p.get("body_html") or "",
+                        "sku": first_sku,
+                        "skus": all_skus,
+                        "options": p.get("options") or [],
+                        "variants": variants
                     })
 
                 return {

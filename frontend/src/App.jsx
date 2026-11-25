@@ -71,7 +71,9 @@ import {
   X,
   ChevronDown,
   Globe,
-  Headphones
+  Headphones,
+  Table,
+  Grid
 } from "lucide-react";
 import axios, { getApiBaseUrl, renderProductionUrl as RENDER_PROD_URL, setApiBaseUrl, cachedGet, invalidateCache, isNativePlatform } from "./api";
 import FlowchartCanvas from "./components/FlowchartCanvas";
@@ -167,7 +169,7 @@ export default function App() {
   const getInitialTab = () => {
     if (isNativePlatform) return "chat";
     const hash = window.location.hash.replace("#", "");
-    if (hash && ["dashboard", "chat", "support_chat", "quick_replies", "automations", "campaigns", "analytics", "performance", "templates", "contacts", "logs", "opt_out", "settings"].includes(hash)) {
+    if (hash && ["dashboard", "chat", "support_chat", "quick_replies", "automations", "campaigns", "analytics", "performance", "templates", "contacts", "logs", "opt_out", "settings", "products", "products_listing"].includes(hash)) {
       return hash;
     }
     return localStorage.getItem("activeTab") || "dashboard";
@@ -448,6 +450,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [chatNavDropdownOpen, setChatNavDropdownOpen] = useState(true);
+  const [shopifyNavDropdownOpen, setShopifyNavDropdownOpen] = useState(true);
 
   // Search filter for lists
   const [searchTerm, setSearchTerm] = useState("");
@@ -2583,7 +2586,17 @@ export default function App() {
               },
               { id: "automations", label: "Automations", icon: Sliders, badge: workflowFlows.length },
               { id: "campaigns", label: "Campaigns", icon: Megaphone },
-              { id: "products", label: "Shopify Products", icon: ShoppingBag },
+              {
+                id: "shopify_products_group",
+                label: "Shopify Products",
+                icon: ShoppingBag,
+                isDropdown: true,
+                dropdownType: "shopify",
+                children: [
+                  { id: "products", label: "Product Catalog", icon: Grid },
+                  { id: "products_listing", label: "Listing", icon: Table }
+                ]
+              },
               { id: "analytics", label: "Analytics", icon: BarChart3 },
               { id: "templates", label: "Templates", icon: BookOpen, badge: templates.length },
               { id: "contacts", label: "Contacts", icon: Users },
@@ -2597,19 +2610,35 @@ export default function App() {
               const Icon = item.icon;
 
               if (item.isDropdown) {
-                const isGroupActive = activeTab === "chat" || activeTab === "lead_report" || activeTab === "chat_analytics" || activeTab === "quick_replies";
+                const isShopify = item.dropdownType === "shopify";
+                const isGroupActive = isShopify
+                  ? (activeTab === "products" || activeTab === "products_listing")
+                  : (activeTab === "chat" || activeTab === "lead_report" || activeTab === "chat_analytics" || activeTab === "quick_replies");
+                const isDropdownOpen = isShopify ? shopifyNavDropdownOpen : chatNavDropdownOpen;
+                const toggleDropdown = () => {
+                  if (isShopify) {
+                    if (sidebarCollapsed) {
+                      setSidebarCollapsed(false);
+                      setShopifyNavDropdownOpen(true);
+                      handleTabChange("products");
+                    } else {
+                      setShopifyNavDropdownOpen(!shopifyNavDropdownOpen);
+                    }
+                  } else {
+                    if (sidebarCollapsed) {
+                      setSidebarCollapsed(false);
+                      setChatNavDropdownOpen(true);
+                      handleTabChange("chat");
+                    } else {
+                      setChatNavDropdownOpen(!chatNavDropdownOpen);
+                    }
+                  }
+                };
+
                 return (
                   <div key={item.id} className="space-y-1">
                     <button
-                      onClick={() => {
-                        if (sidebarCollapsed) {
-                          setSidebarCollapsed(false);
-                          setChatNavDropdownOpen(true);
-                          handleTabChange("chat");
-                        } else {
-                          setChatNavDropdownOpen(!chatNavDropdownOpen);
-                        }
-                      }}
+                      onClick={toggleDropdown}
                       title={sidebarCollapsed ? item.label : undefined}
                       className={`w-full flex items-center ${
                         sidebarCollapsed ? "justify-center px-0 py-2.5" : "justify-between px-3.5 py-2.5"
@@ -2633,7 +2662,7 @@ export default function App() {
                           )}
                           <ChevronDown
                             className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${
-                              chatNavDropdownOpen ? "rotate-180 text-[#F5A623]" : ""
+                              isDropdownOpen ? "rotate-180 text-[#F5A623]" : ""
                             }`}
                           />
                         </div>
@@ -2653,7 +2682,7 @@ export default function App() {
                     </button>
 
                     {/* Sub-menu items */}
-                    {!sidebarCollapsed && chatNavDropdownOpen && (
+                    {!sidebarCollapsed && isDropdownOpen && (
                       <div className="pl-6 space-y-1 py-1 border-l-2 border-gray-800 ml-4">
                         {item.children.map((sub) => {
                           const SubIcon = sub.icon;
@@ -2835,6 +2864,8 @@ export default function App() {
                     ? "WhatsApp Business Profile & Contact Card"
                     : activeTab === "products"
                     ? "Shopify Live Products Catalog"
+                    : activeTab === "products_listing"
+                    ? "Shopify Products Listing & Export"
                     : activeTab === "segments"
                     ? "Contact Segmentation & Smart Cohorts"
                     : activeTab === "automations"
@@ -3155,7 +3186,11 @@ export default function App() {
           )}
 
           {activeTab === "products" && (
-            <ShopifyProductsPage />
+            <ShopifyProductsPage initialView="grid" />
+          )}
+
+          {activeTab === "products_listing" && (
+            <ShopifyProductsPage initialView="table" />
           )}
 
           {activeTab === "segments" && (
