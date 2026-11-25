@@ -1389,8 +1389,7 @@ def generate_qwen_reply(
     prompt_parts.append(
         f"New Customer Message: {customer_query}\n"
         f"Target Language: {lang_pref}\n"
-        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). STRICT 1-TO-2 LINES MAXIMUM! Customers skip long paragraphs. Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME. Keep it ultra-concise (1-2 lines maximum), warm, and engaging.
-"
+        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). STRICT 1-TO-2 LINES MAXIMUM! Customers skip long paragraphs. Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME. Keep it ultra-concise (1-2 lines maximum), warm, and engaging.\n"
         f"Female Stylist response:"
     )
 
