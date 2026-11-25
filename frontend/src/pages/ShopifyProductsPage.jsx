@@ -17,7 +17,9 @@ import {
   Download,
   Table as TableIcon,
   Grid as GridIcon,
-  FileSpreadsheet
+  FileSpreadsheet,
+  FileText,
+  Printer
 } from "lucide-react";
 
 // Known Jewelry materials and colors for smart fallback extraction
@@ -217,7 +219,199 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
   const [storeDomain, setStoreDomain] = useState("");
   const [copiedId, setCopiedId] = useState(null);
   const [viewMode, setViewMode] = useState(initialView); // "grid" or "table"
-  const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  // PDF Export handler with images
+  const exportToPDF = () => {
+    if (!filteredProducts.length) return;
+    setExportingPdf(true);
+
+    try {
+      const dateStr = new Date().toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric"
+      });
+
+      const printWindow = window.open("", "_blank");
+      if (!printWindow) {
+        alert("Please allow popups to export the PDF.");
+        setExportingPdf(false);
+        return;
+      }
+
+      const rowsHtml = filteredProducts
+        .map((p, idx) => {
+          const attr = extractProductAttributes(p);
+          const imgSrc = p.image_url || "";
+          const imgTag = imgSrc
+            ? `<img src="${imgSrc}" alt="" style="width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; display: block;" crossorigin="anonymous" />`
+            : `<div style="width: 44px; height: 44px; background: #f3f4f6; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #9ca3af; text-align: center;">No Img</div>`;
+
+          return `
+            <tr>
+              <td style="text-align: center; color: #6b7280; font-weight: 500;">${idx + 1}</td>
+              <td style="text-align: center; vertical-align: middle;">${imgTag}</td>
+              <td style="font-weight: 600; color: #111827;">
+                <div>${p.title || ""}</div>
+                ${attr.productLink ? `<a href="${attr.productLink}" target="_blank" style="font-size: 9px; color: #059669; text-decoration: none; word-break: break-all;">View on Store ↗</a>` : ""}
+              </td>
+              <td><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.material}</span></td>
+              <td><span style="background: #eff6ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.colour}</span></td>
+              <td><span style="background: #ecfdf5; color: #065f46; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.packingSize}</span></td>
+              <td style="font-family: monospace; font-size: 10px; color: #4b5563;">${attr.sku}</td>
+              <td style="text-align: right; font-weight: 600; color: #4b5563;">₹${parseFloat(attr.costingAmount).toLocaleString("en-IN")}</td>
+              <td style="text-align: right; font-weight: 700; color: #047857;">₹${parseFloat(attr.listingAmount).toLocaleString("en-IN")}</td>
+              <td style="font-size: 10px; color: #4b5563; max-width: 140px;">${attr.tagsStr || "-"}</td>
+              <td><span style="background: #f3e8ff; color: #6b21a8; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px;">${attr.categoryStr}</span></td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const docHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Shopify_Products_Listing_${new Date().toISOString().split("T")[0]}</title>
+          <style>
+            @page {
+              size: A4 landscape;
+              margin: 10mm 8mm 10mm 8mm;
+            }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+              color: #111827;
+              margin: 0;
+              padding: 12px;
+              font-size: 11px;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            .header-bar {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              border-bottom: 2px solid #059669;
+              padding-bottom: 10px;
+              margin-bottom: 12px;
+            }
+            .brand-title {
+              font-size: 18px;
+              font-weight: 800;
+              color: #111827;
+              margin: 0;
+            }
+            .brand-subtitle {
+              font-size: 11px;
+              color: #6b7280;
+              margin-top: 2px;
+            }
+            .meta-badge {
+              text-align: right;
+              font-size: 10px;
+              color: #4b5563;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              page-break-inside: auto;
+            }
+            tr {
+              page-break-inside: avoid;
+              page-break-after: auto;
+            }
+            thead {
+              display: table-header-group;
+            }
+            th {
+              background-color: #f3f4f6 !important;
+              color: #374151;
+              font-size: 10px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 0.04em;
+              padding: 8px 6px;
+              border-bottom: 1.5px solid #d1d5db;
+              text-align: left;
+              white-space: nowrap;
+            }
+            td {
+              padding: 6px 6px;
+              border-bottom: 1px solid #e5e7eb;
+              vertical-align: middle;
+            }
+            tbody tr:nth-child(even) {
+              background-color: #f9fafb !important;
+            }
+            .footer-info {
+              margin-top: 14px;
+              font-size: 9px;
+              color: #9ca3af;
+              text-align: right;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="header-bar">
+            <div>
+              <h1 class="brand-title">JWL BILLION — Product Listing Catalog</h1>
+              <div class="brand-subtitle">Store: ${storeDomain || "jewellers-fashion.myshopify.com"} &bull; Real-time Live Catalog</div>
+            </div>
+            <div class="meta-badge">
+              <div><strong>Export Date:</strong> ${dateStr}</div>
+              <div><strong>Total Items:</strong> ${filteredProducts.length} Products</div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 30px; text-align: center;">Sr.</th>
+                <th style="width: 50px; text-align: center;">Image</th>
+                <th style="min-width: 170px;">Product Name</th>
+                <th style="min-width: 95px;">Material</th>
+                <th style="min-width: 80px;">Colour</th>
+                <th style="min-width: 95px;">Packing Size</th>
+                <th style="min-width: 85px;">SKU Id</th>
+                <th style="text-align: right; min-width: 75px;">Costing</th>
+                <th style="text-align: right; min-width: 75px;">Listing</th>
+                <th style="min-width: 110px;">Tags</th>
+                <th style="min-width: 85px;">Category</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+
+          <div class="footer-info">
+            Generated from Scalifts WhatsApp CRM &bull; Shopify Live Catalog
+          </div>
+
+          <script>
+            // Auto-trigger print to Save as PDF once all images are loaded
+            window.addEventListener('load', () => {
+              setTimeout(() => {
+                window.print();
+              }, 400);
+            });
+          </script>
+        </body>
+        </html>
+      `;
+
+      printWindow.document.open();
+      printWindow.document.write(docHtml);
+      printWindow.document.close();
+    } catch (err) {
+      console.error("PDF Export error:", err);
+      alert("Failed to export PDF: " + (err.message || "Unknown error"));
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   useEffect(() => {
     setViewMode(initialView);
@@ -422,7 +616,18 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             </button>
           </div>
 
-          {/* Export CSV Button */}
+          {/* Export Buttons */}
+          <button
+            type="button"
+            onClick={exportToPDF}
+            disabled={loading || filteredProducts.length === 0 || exportingPdf}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer disabled:opacity-50 shadow-xs"
+            title="Export products with images to PDF catalog"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{exportingPdf ? "Generating PDF..." : "Export PDF"}</span>
+          </button>
+
           <button
             type="button"
             onClick={exportToCSV}
@@ -564,14 +769,25 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <h2 className="text-sm font-bold text-gray-800">Product Listing Table</h2>
             </div>
-            <button
-              onClick={exportToCSV}
-              disabled={exporting || filteredProducts.length === 0}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={exportToPDF}
+                disabled={exportingPdf || filteredProducts.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition"
+                title="Export with images to PDF"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Export PDF</span>
+              </button>
+              <button
+                onClick={exportToCSV}
+                disabled={exporting || filteredProducts.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
