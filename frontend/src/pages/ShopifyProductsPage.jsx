@@ -220,6 +220,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
   const [storeDomain, setStoreDomain] = useState("");
   const [copiedId, setCopiedId] = useState(null);
   const [viewMode, setViewMode] = useState(initialView); // "grid" or "table"
+  const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
   // PDF Export handler with images
