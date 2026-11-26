@@ -804,8 +804,93 @@ def start_scheduler():
             id="daily_evening_click_reengagement_sweep",
             replace_existing=True
         )
+        # 7. Smart 15-min & 4-hour Follow-Up Cadence for Customers who saw a product and stopped replying (runs every 5 mins)
+        scheduler.add_job(
+            func=run_smart_sales_followup_sweep,
+            trigger=IntervalTrigger(minutes=5),
+            id="smart_sales_followup_sweep",
+            replace_existing=True
+        )
         scheduler.start()
         logger.info("APScheduler started successfully with daily sweep, continuous workflow engine, Meta template sync, Shopify sync, and 8:45 PM evening re-engagement.")
+
+def run_smart_sales_followup_sweep():
+    """
+    Smart Follow-Up Cadence (Not Spam):
+    - After 15 minutes of silence following a product image: asks which design they liked.
+    - After 4 hours of silence: reminds about 100% COD and 7-Day Easy Return.
+    - Stops automatically if customer said no/stop or after 2 follow-ups.
+    """
+    db = SessionLocal()
+    try:
+        from datetime import timedelta
+        from whatsapp_service import send_whatsapp_free_text
+        now = datetime.utcnow()
+        cutoff_24h = now - timedelta(hours=24)
+
+        # Find customers who received an image/product in the last 24h
+        recent_media_msgs = (
+            db.query(models.ChatMessage.customer_phone, func.max(models.ChatMessage.created_at).label("last_media_at"))
+            .filter(
+                models.ChatMessage.sender_type == "AGENT",
+                models.ChatMessage.media_url.isnot(None),
+                models.ChatMessage.created_at >= cutoff_24h
+            )
+            .group_by(models.ChatMessage.customer_phone)
+            .all()
+        )
+
+        for phone, last_media_at in recent_media_msgs:
+            # Check latest message in this conversation
+            last_msg = (
+                db.query(models.ChatMessage)
+                .filter(models.ChatMessage.customer_phone == phone)
+                .order_by(models.ChatMessage.created_at.desc())
+                .first()
+            )
+            if not last_msg or last_msg.sender_type == "CUSTOMER":
+                continue
+
+            # Stop if customer recently opted out or said no
+            last_cust = (
+                db.query(models.ChatMessage)
+                .filter(models.ChatMessage.customer_phone == phone, models.ChatMessage.sender_type == "CUSTOMER")
+                .order_by(models.ChatMessage.created_at.desc())
+                .first()
+            )
+            if last_cust and any(k in (last_cust.text or "").lower() for k in ["no need", "nahi chahiye", "stop", "nai madam", "baad me"]):
+                continue
+
+            # Count how many follow-ups we already sent after last_media_at
+            followups_after = (
+                db.query(models.ChatMessage)
+                .filter(
+                    models.ChatMessage.customer_phone == phone,
+                    models.ChatMessage.sender_type == "AGENT",
+                    models.ChatMessage.created_at > last_media_at,
+                    (models.ChatMessage.text.ilike("%kaunsa design pasand aaya%") | models.ChatMessage.text.ilike("%7-Day Easy Return%"))
+                )
+                .count()
+            )
+            if followups_after >= 2:
+                continue
+
+            mins_since_last = (now - last_msg.created_at).total_seconds() / 60.0
+
+            if followups_after == 0 and 15 <= mins_since_last < 240:
+                msg_15m = "Aapko inme se kaunsa design pasand aaya? Agar budget ya style mein kuch aur dekhna ho toh bataiye."
+                send_whatsapp_free_text(phone, msg_15m, db=db)
+            elif followups_after == 1 and mins_since_last >= 240:
+                msg_4h = (
+                    "Reminder: In sabhi designs par 100% Cash on Delivery aur 7-Day Easy Return available hai. "
+                    "Aap hamari website https://jwlbillion.com ya Android App (https://play.google.com/store/apps/details?id=com.dreams.jwlbillion) se bina kisi risk ke order kar sakte hain."
+                )
+                send_whatsapp_free_text(phone, msg_4h, db=db)
+    except Exception as e:
+        logger.error(f"[Smart Follow-Up Sweep] Error: {e}")
+    finally:
+        db.close()
+
 
 def run_evening_click_reengagement_sweep():
     """
