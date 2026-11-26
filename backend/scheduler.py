@@ -811,8 +811,92 @@ def start_scheduler():
             id="smart_sales_followup_sweep",
             replace_existing=True
         )
+        # 8. Autonomous Self-Learning Post-Chat Audit (runs every 30 mins)
+        scheduler.add_job(
+            func=run_self_learning_chat_audit_sweep,
+            trigger=IntervalTrigger(minutes=30),
+            id="self_learning_chat_audit_sweep",
+            replace_existing=True
+        )
         scheduler.start()
         logger.info("APScheduler started successfully with daily sweep, continuous workflow engine, Meta template sync, Shopify sync, and 8:45 PM evening re-engagement.")
+
+def run_self_learning_chat_audit_sweep():
+    """
+    Autonomous Self-Learning Post-Chat Audit:
+    Reviews completed/idle conversations from the past 24 hours, asks Gemini to spot any AI mistake
+    (wrong category, missed context, ignored negation, or no photo sent), and saves a concise
+    corrective lesson into `ai_learned_interactions` for future prompts.
+    """
+    db = SessionLocal()
+    try:
+        from datetime import timedelta
+        from services.ai_assistant_service import _call_gemini_api
+        now = datetime.utcnow()
+        idle_cutoff = now - timedelta(hours=1)
+        window_start = now - timedelta(hours=24)
+
+        # Find conversations that had activity in last 24h and have been idle for >= 1h
+        convos = (
+            db.query(models.ChatMessage.customer_phone, func.max(models.ChatMessage.created_at).label("last_at"))
+            .filter(models.ChatMessage.created_at >= window_start)
+            .group_by(models.ChatMessage.customer_phone)
+            .having(func.max(models.ChatMessage.created_at) <= idle_cutoff)
+            .limit(10)
+            .all()
+        )
+
+        for phone, _ in convos:
+            # Skip if we already audited this phone in the last 24h
+            already = (
+                db.query(models.AILearnedInteraction)
+                .filter(
+                    models.AILearnedInteraction.customer_query.ilike(f"%{phone[-6:]}%"),
+                    models.AILearnedInteraction.created_at >= window_start
+                )
+                .first()
+            )
+            if already:
+                continue
+
+            msgs = (
+                db.query(models.ChatMessage)
+                .filter(models.ChatMessage.customer_phone == phone)
+                .order_by(models.ChatMessage.created_at.desc())
+                .limit(12)
+                .all()
+            )
+            if len(msgs) < 3:
+                continue
+            msgs.reverse()
+            transcript = "\n".join(
+                f"{'Customer' if m.sender_type == 'CUSTOMER' else 'AI'}: {(m.text or '')[:180]}"
+                for m in msgs if m.text
+            )
+
+            audit_prompt = (
+                "Review this WhatsApp jewellery sales chat. Did the AI make a clear mistake "
+                "(e.g., wrong product category, ignored negation like 'nahin', forgot prior context, "
+                "or asked 'pehla ya dusra' without sending photos)?\n"
+                "If NO clear mistake, reply exactly: NO_MISTAKE\n"
+                "If YES, reply in 1 short sentence describing the rule the AI should follow next time.\n\n"
+                f"{transcript}"
+            )
+            lesson = _call_gemini_api("You are a strict QA sales coach.", audit_prompt)
+            if lesson and "NO_MISTAKE" not in lesson.upper() and len(lesson.strip()) > 10:
+                entry = models.AILearnedInteraction(
+                    customer_query=f"[Auto-Audit {phone[-6:]}] {msgs[-1].text[:120] if msgs[-1].text else ''}",
+                    ideal_response=lesson.strip()[:400],
+                    is_approved=True
+                )
+                db.add(entry)
+                db.commit()
+    except Exception as e:
+        logger.error(f"[Self-Learning Audit] Error: {e}")
+        db.rollback()
+    finally:
+        db.close()
+
 
 def run_smart_sales_followup_sweep():
     """
