@@ -1265,7 +1265,7 @@ def toggle_customer_ai(
 def get_product_analysis(
     days: int = 30,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.get_current_user)
 ):
     """
     Aggregates unique customer product/category demand (broken down by Women's / Men's / Unspecified)
