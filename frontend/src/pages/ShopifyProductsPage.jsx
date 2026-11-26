@@ -198,6 +198,7 @@ function extractProductAttributes(product) {
   const productLink = product.product_url || "";
 
   return {
+    description: cleanDesc,
     material,
     colour,
     packingSize,
@@ -257,6 +258,9 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               <td style="font-weight: 600; color: #111827;">
                 <div>${p.title || ""}</div>
                 ${attr.productLink ? `<a href="${attr.productLink}" target="_blank" style="font-size: 9px; color: #059669; text-decoration: none; word-break: break-all;">View on Store ↗</a>` : ""}
+              </td>
+              <td style="font-size: 9px; color: #4b5563; max-width: 160px; line-height: 1.3;">
+                ${attr.description ? attr.description.slice(0, 110) + (attr.description.length > 110 ? "..." : "") : "-"}
               </td>
               <td><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.material}</span></td>
               <td><span style="background: #eff6ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.colour}</span></td>
@@ -373,6 +377,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                 <th style="width: 30px; text-align: center;">Sr.</th>
                 <th style="width: 85px; text-align: center;">Image</th>
                 <th style="min-width: 170px;">Product Name</th>
+                <th style="min-width: 140px;">Description</th>
                 <th style="min-width: 95px;">Material</th>
                 <th style="min-width: 80px;">Colour</th>
                 <th style="min-width: 95px;">Packing Size</th>
@@ -449,6 +454,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
         { header: "Sr No.", key: "sr_no", width: 8 },
         { header: "Image", key: "image", width: 22 },
         { header: "Product Name", key: "title", width: 34 },
+        { header: "Product Description", key: "description", width: 38 },
         { header: "Product Material", key: "material", width: 22 },
         { header: "Product Colour", key: "colour", width: 18 },
         { header: "Packing Size", key: "packing_size", width: 22 },
@@ -489,6 +495,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           sr_no: i + 1,
           image: "", // placeholder for image
           title: p.title || "",
+          description: attr.description || "-",
           material: attr.material || "-",
           colour: attr.colour || "-",
           packing_size: attr.packingSize || "-",
@@ -512,10 +519,10 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           };
 
           // Currency formatting
-          if (colNumber === 8 || colNumber === 9) {
+          if (colNumber === 9 || colNumber === 10) {
             cell.numFmt = "₹#,##0.00";
             cell.alignment = { vertical: "middle", horizontal: "right" };
-            if (colNumber === 9) {
+            if (colNumber === 10) {
               cell.font = { bold: true, color: { argb: "FF047857" } };
             }
           }
@@ -523,7 +530,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             cell.alignment = { vertical: "middle", horizontal: "center" };
             cell.font = { bold: true, color: { argb: "FF6B7280" } };
           }
-          if (colNumber === 7) {
+          if (colNumber === 8) {
             cell.font = { name: "Courier New", size: 9 };
           }
         });
@@ -656,6 +663,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
       const headers = [
         "Sr No.",
         "product name",
+        "product description",
         "product material",
         "product colour",
         "packing size",
@@ -682,6 +690,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
         const row = [
           idx + 1,
           escapeCell(p.title || ""),
+          escapeCell(attr.description),
           escapeCell(attr.material),
           escapeCell(attr.colour),
           escapeCell(attr.packingSize),
@@ -752,11 +761,10 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             <button
               type="button"
               onClick={() => setViewMode("grid")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
-                viewMode === "grid"
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${viewMode === "grid"
                   ? "bg-white text-gray-900 shadow-xs"
                   : "text-gray-500 hover:text-gray-900"
-              }`}
+                }`}
               title="Grid Catalog View"
             >
               <GridIcon className="w-3.5 h-3.5" />
@@ -765,11 +773,10 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
-                viewMode === "table"
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${viewMode === "table"
                   ? "bg-white text-emerald-700 shadow-xs"
                   : "text-gray-500 hover:text-gray-900"
-              }`}
+                }`}
               title="Tabular Listing View"
             >
               <TableIcon className="w-3.5 h-3.5" />
@@ -977,6 +984,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                 <tr className="bg-gray-100/80 text-gray-700 border-b border-gray-200 uppercase font-semibold text-[11px] tracking-wider whitespace-nowrap">
                   <th className="py-3 px-3 w-14 text-center">Sr No.</th>
                   <th className="py-3 px-4 min-w-[220px]">Product Name</th>
+                  <th className="py-3 px-3 min-w-[180px]">Product Description</th>
                   <th className="py-3 px-3 min-w-[140px]">Product Material</th>
                   <th className="py-3 px-3 min-w-[120px]">Product Colour</th>
                   <th className="py-3 px-3 min-w-[140px]">Packing Size</th>
@@ -1021,6 +1029,13 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                             {p.title}
                           </span>
                         </div>
+                      </td>
+
+                      {/* Product Description */}
+                      <td className="py-3 px-3 text-gray-600 max-w-[220px]">
+                        <p className="line-clamp-2 text-[11px] leading-relaxed text-gray-600" title={attr.description}>
+                          {attr.description || "-"}
+                        </p>
                       </td>
 
                       {/* 3. Product Material */}
@@ -1164,11 +1179,10 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
 
                     {/* Stock status indicator */}
                     <span
-                      className={`absolute top-3 right-3 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 ${
-                        p.available
+                      className={`absolute top-3 right-3 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 ${p.available
                           ? "bg-emerald-500 text-white"
                           : "bg-gray-700 text-white"
-                      }`}
+                        }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
                       {p.available ? "In Stock" : "Sold Out"}
