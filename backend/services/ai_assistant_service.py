@@ -341,7 +341,8 @@ JEWELRY_CATEGORY_CANONICAL = {
     "anklet": [r"\b(?:anklets?|payals?|pajeb|panjeb|pair\s*ke)\b", r"पायल|पाजेब|एंक्लेट"],
     "ring": [r"\b(?:rings?|ringss?|anguthi|anguthiyan|anguti|chhalla)\b", r"(?<![a-zA-Z\u0900-\u097F])(?:अंगूठी|रिंग)(?![a-zA-Z\u0900-\u097F])"],
     "chain": [r"\b(?:chains?|chane|chaines?|chen|chene|cene|chainke|chenke|chainka)\b", r"ચૈન|ચેન|चैन|चेन"],
-    "necklace": [r"\b(?:necklaces?|necjlace?|haars?|har|harr|rani\s*h[aa]r|choker|mangalsutra|pendant|pendants?|pendent|gal[ae]\s*k[aie]|gala|gale)\b", r"હાર|हार|नेकलेस|पेंडेंट|रानी\s*हार|गले\s*का|गले\s*की|गले\s*के|गला\s*के"],
+    "necklace": [r"\b(?:necklaces?|necjlace?|haars?|har|harr|rani\s*h[aa]r|choker|pendant|pendants?|pendent|gal[ae]\s*k[aie]|gala|gale)\b", r"હાર|हार|नेकलेस|पेंडेंट|रानी\s*हार|गले\s*का|गले\s*की|गले\s*के|गला\s*के"],
+    "mangalsutra": [r"\b(?:mangalsutr[a]?|mangsutr[a]?|manglshutr|mangal\s*sutr[a]?|black\s*beads)\b", r"मंगल\s*सूत्र|मंगलसूत्र|મંગળસૂત્ર"],
     "earring": [r"\b(?:earrings?|ear\s*rings?|jhumk[aie]|jhumkas?|jhumkis?|jhumkhes?|balis?|studs?|ear?nings?|errings?|earings?|kan\s*ke|kaan\s*ke|kaan\s*ki|kan\s*ki|sui\s*dhaaga|suidhaaga|latkan)\b", r"ઇયરરિંગ|झुमका|बाली|इयररिंग|इयरिंग्स|झुमके|कान\s*के|कान\s*की|सुई\s*धागा"],
     "set": [r"\b(?:sets?|combo|combos?|jewellery\s*sets?|necklace\s*sets?|complete\s*set)\b", r"સેટ|सेट"]
 }
@@ -487,6 +488,8 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
                     elif cat == "ring" and ("ring" in p_text or p_type == "ring") and "earring" not in p_text:
                         cat_score += multiplier
                     elif cat == "necklace" and ("necklace" in p_text or "pendant" in p_text or "choker" in p_text or p_type in ["necklace", "pendant"]):
+                        cat_score += multiplier
+                    elif cat == "mangalsutra" and ("mangalsutra" in p_text or "black beads" in p_text or p_type == "mangalsutra"):
                         cat_score += multiplier
                     elif cat == "chain" and ("chain" in p_text or p_type == "chain"):
                         cat_score += multiplier
@@ -1381,9 +1384,14 @@ def generate_qwen_reply(
     else:
         # Explicit notification to the LLM that no matching products exist in the catalog
         prompt_parts.append(
-            "Product Catalog Check: NO matching products found in store inventory for this query. "
-            "Follow STRICT RULE #3: Clearly and honestly inform the customer that we currently do not carry this product, "
-            "and assure them that as soon as it becomes available we will notify them on WhatsApp!"
+            "Product Catalog Check: NO matching products or images are attached in this message. "
+            "CRITICAL: NEVER say 'yeh rahe designs', 'pehla wala ya second wala', or pretend you sent photos when 0 images are attached! "
+            "If the customer asked for a specific uncarried item, follow STRICT RULE #3."
+        )
+    if inferred_gender in ("female", "male"):
+        gender_label = "Women's" if inferred_gender == "female" else "Men's"
+        prompt_parts.append(
+            f"Customer Gender Hint (from name): Likely {gender_label}. If they ask broadly for 'latest collection' or 'designs' without specifying gender, prioritize {gender_label} collection instead of asking 'Ladies ya Men's?'."
         )
     if chat_history:
         prompt_parts.append(chat_history)

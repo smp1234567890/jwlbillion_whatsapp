@@ -10,10 +10,14 @@ from typing import Dict, List, Set, Tuple, Optional
 CATEGORY_SYNONYMS: Dict[str, List[str]] = {
     "necklace": [
         "necklace", "necklaces", "necjlace", "rani haar", "rani har", "ranihar", "ranihaar",
-        "haar", "har", "harr", "choker", "mangalsutra", "mangal sutra", "pendant", "pendants",
+        "haar", "har", "harr", "choker", "pendant", "pendants",
         "pendent", "gala ka", "gale ka", "gale ki", "gale ke", "gala ke", "kanthi", "mala",
         "hasli", "hansli", "tanmaniya", "nallapusalu", "हार", "रानी हार", "नेकलेस", "पेंडेंट",
-        "गले का", "गले की", "गले के", "मंगलसूत्र", "હાર", "નેકલેસ"
+        "गले का", "गले की", "गले के", "હાર", "નેકલેસ"
+    ],
+    "mangalsutra": [
+        "mangalsutra", "mangsutra", "manglshutr", "mangalsutr", "mangal sutra", "mangal sutr",
+        "black beads", "मंगलसूत्र", "मंगल सूत्र", "મંગળસૂત્ર"
     ],
     "earring": [
         "earring", "earrings", "ear ring", "ear rings", "jhumka", "jhumki", "jhumkhe", "jhumkas",
