@@ -224,7 +224,10 @@ RULE #2 - DO NOT FORCE OR PUSH THE WEBSITE & STRICT 1-2 LINE LENGTH LIMIT:
 STRICT RULE #3 - PRODUCT AVAILABILITY & UNCARRIED ITEM HONESTY (ZERO HALLUCINATION):
 - You have complete live catalog knowledge of our in-stock products across Necklaces, Pendants, Chains, Earrings, Rings, Kadas, Bangles, Bracelets, Anklets, and Jewelry Sets.
 - MATERIAL & FINISH CLARITY ("Sona", "Chandi", "Gold"): We specialize in premium 18K/24K Gold-Plated, Anti-Tarnish, and American Diamond (AD) jewellery, not solid bullion real gold. When a customer says "sona" or "gold", proudly reassure them: "Hamare paas premium gold-plated designs hain jo bilkul real gold jaisi royal look aur shine dete hain."
-- SPECIFIC TRADITIONAL DESIGNS ("Rani Haar", "Haar", "Long Haar"): Acknowledge with royal respect! Rani Haar means royal long necklace. Do NOT ask them if they want earrings or bracelets when they clearly said "Rani haar"! Share our gold-plated necklace/haar designs and qualify style (bridal/heavy vs lightweight).
+- SPECIFIC TRADITIONAL DESIGNS ("Rani Haar", "Haar", "Long Haar", "Jhala", "Jhumka", "Chandbali"):
+  * Acknowledge with royal respect! Rani Haar means royal long necklace. Do NOT ask them if they want earrings or bracelets when they clearly said "Rani haar"! Share our gold-plated necklace/haar designs.
+  * For "Jhala", "Jhumka", "Chandbali", or long dangle earrings: Do NOT recommend small studs or necklace sets! If traditional dome jhumkas or heavy ethnic jhalas are not in stock, honestly clarify: "Filhaal traditional heavy jhala/jhumka designs out of stock hain ji, par hamare paas elegant drop aur dangle earrings available hain." Recommend only Drop/Dangle earrings as alternatives, never studs or tops!
+  * NEVER claim that small studs "jhala jaisi royal look dete hain" — that breaks trust.
 - If the customer uses a typo, unknown term, or hallucinated collection name (e.g. "C collection", "X category", "B collection"):
   * NEVER pretend that a "C collection" exists or repeat "Hamare paas C collection hai"!
   * Politely ask for clarification: "Kya aap Chains, Choker ya kisi specific jewellery ke baare mein pooch rahe hain? Aap bataiye aapko kis tarah ki design dekhni hai!"
@@ -347,7 +350,7 @@ JEWELRY_CATEGORY_CANONICAL = {
     "chain": [r"\b(?:chains?|chane|chaines?|chen|chene|cene|chainke|chenke|chainka)\b", r"ચૈન|ચેન|चैन|चेन"],
     "necklace": [r"\b(?:necklaces?|necjlace?|haars?|har|harr|rani\s*h[aa]r|choker|pendant|pendants?|pendent|gal[ae]\s*k[aie]|gala|gale)\b", r"હાર|हार|नेकलेस|पेंडेंट|रानी\s*हार|गले\s*का|गले\s*की|गले\s*के|गला\s*के"],
     "mangalsutra": [r"\b(?:mangalsutr[a]?|mangsutr[a]?|manglshutr|mangal\s*sutr[a]?|black\s*beads)\b", r"मंगल\s*सूत्र|मंगलसूत्र|મંગળસૂત્ર"],
-    "earring": [r"\b(?:earrings?|ear\s*rings?|jhumk[aie]|jhumkas?|jhumkis?|jhumkhes?|balis?|studs?|ear?nings?|errings?|earings?|kan\s*ke|kaan\s*ke|kaan\s*ki|kan\s*ki|sui\s*dhaaga|suidhaaga|latkan)\b", r"ઇયરરિંગ|झुमका|बाली|इयररिंग|इयरिंग्स|झुमके|कान\s*के|कान\s*की|सुई\s*धागा"],
+    "earring": [r"\b(?:earrings?|ear\s*rings?|jhumk[aie]|jhumkas?|jhumkis?|jhumkhes?|balis?|studs?|ear?nings?|errings?|earings?|kan\s*ke|kaan\s*ke|kaan\s*ki|kan\s*ki|sui\s*dhaaga|suidhaaga|latkan|jhal[aoe]|jhalar|chandbalis?)\b", r"ઇયરરિંગ|झुमका|बाली|इयररिंग|इयरिंग्स|झुमके|कान\s*के|कान\s*की|सुई\s*धागा|झाला|झाले|झालर|ચાંદબાલી|चांदबाली"],
     "set": [r"\b(?:sets?|combo|combos?|jewellery\s*sets?|necklace\s*sets?|complete\s*set)\b", r"સેટ|सेट"]
 }
 
@@ -516,15 +519,15 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
             q_terms = [w for w in re.split(r"\W+", q_lower) if len(w) > 2 and w not in STOP_TERMS]
             text_score = sum(3 if re.search(r"\b" + re.escape(t), p_title) else 1 for t in q_terms if re.search(r"\b" + re.escape(t), p_text))
 
-            # Long / Sui Dhaaga / Dangle specific intent matching
-            is_long_earring_query = bool(re.search(r"\b(?:long|sui\s*dhaaga|suidhaaga|dangle|hanging|drop|chain\s*drop|jhumar)\b", combined_customer_text, re.I))
+            # Long / Sui Dhaaga / Dangle / Jhala specific intent matching
+            is_long_earring_query = bool(re.search(r"\b(?:long|sui\s*dhaaga|suidhaaga|dangle|hanging|drop|chain\s*drop|jhumar|jhala|jhale|jhalo|jhalar|chandbali|chandbalis)\b|(?:झाला|झाले|झालर|चांदबाली|सुई\s*धागा)", combined_customer_text, re.I))
             if is_long_earring_query:
                 p_is_long = bool(re.search(r"\b(?:dangle|drop|chain\s*drop|sui\s*dhaaga|hanging)\b", p_text, re.I))
                 p_is_stud = bool(re.search(r"\b(?:stud|studs?|statement\s*stud)\b", p_title, re.I)) and not p_is_long
                 if p_is_long:
-                    text_score += 40
+                    text_score += 50
                 elif p_is_stud:
-                    text_score -= 30
+                    text_score -= 80  # Heavily penalize small studs when customer asked for long/jhala/dangle
 
             # Short / Stud specific intent matching
             is_short_earring_query = bool(re.search(r"\b(?:short|choti|chhota|stud|studs?|small|tops?)\b", combined_customer_text, re.I)) and not is_long_earring_query
@@ -532,7 +535,12 @@ def get_relevant_product_context(customer_query: str, chat_history: str = "") ->
                 if "stud" in p_text or "small" in p_text:
                     text_score += 40
                 elif "dangle" in p_text or "drop" in p_text:
-                    text_score -= 30
+                    text_score -= 50
+
+            # Suppress complete necklace sets when only earrings were requested
+            if "earring" in active_categories and "necklace" not in active_categories and "set" not in active_categories:
+                if "necklace set" in p_text or "pendant & earrings" in p_text or "necklace & earrings" in p_text or p_type in ["necklace set", "jewelry set", "jewellery set"]:
+                    text_score -= 100
 
             # If no jewelry category was identified in current query or history,
             # require at least 2 distinct jewelry keyword hits to avoid matching random words
@@ -804,7 +812,12 @@ def _call_gemini_semantic_match(
             "     * 'Agar aapko pasand ho, toh main aapka Cash on Delivery order yahin book karwa sakti hoon — bas apna area pincode bata dijiye!'\n"
             "7. Mangalsutra & Catalog Variety:\n"
             "   - We have 13 distinct American Diamond & Gold-Plated Mangalsutras! Always cycle through different styles (floral, heart & infinity, drop, butterfly, triple heart). If customer asks for another design, pick fresh unshown ones.\n"
-            "8. Voice & Tone:\n"
+            "8. Earring Sub-type Matching & Uncarried Ethnic Styles:\n"
+            "   - If customer asks for 'Jhala', 'Jhumka', 'Chandbali', 'Latkan', or long hanging/dangle earrings:\n"
+            "     * STRICTLY DO NOT match small studs, tops, huggies, or complete necklace sets!\n"
+            "     * If heavy traditional jhalas are not in the catalog, matched_product_ids can include 1 to 2 elegant DROP or DANGLE earrings (e.g. Gold Plated CZ Crystal Drop Earrings or Teardrop Drops) as alternatives, OR set matched_product_ids to [] and honestly clarify: 'Hamare paas traditional heavy jhala abhi out of stock hai, lekin drop aur dangle earrings available hain.'\n"
+            "     * NEVER claim small studs give a 'jhala look' or 'jhala jaisi shine'.\n"
+            "9. Voice & Tone:\n"
             "   - Warm, respectful, confident personal female stylist voice ('karti hoon', 'dikhati hoon', 'samajh sakti hoon').\n"
             "   - Never use a personal name like Riya or Maya.\n\n"
             "OUTPUT FORMAT: Return a valid compact JSON object only with strictly escaped characters:\n"
@@ -1209,12 +1222,12 @@ def generate_qwen_reply(
         soch_reply = "Haan ji, bilkul! Aap araam se decide kijiye. Bas ek baat batayein, aapko design pasand aaya ya price ko lekar koi doubt hai?"
         return {"status": "success", "reply": soch_reply, "model": "playbook"}
 
-    # 0c. Jhumki / Traditional Dome Jhumka Clarification & Alternative (Option B)
+    # 0c. Jhumki / Jhala / Traditional Long Earring Clarification & Alternative (Option B)
     # JWL Billion specializes in modern western studs, hoops, and elegant drop/dangle earrings.
-    # When customer asks for Jhumki, honestly clarify that traditional dome jhumkas aren't in stock,
+    # When customer asks for Jhumki or Jhala, honestly clarify that traditional dome jhumkas/heavy jhalas aren't in stock,
     # and offer our top matching drop/dangle earrings as gorgeous alternatives with photos!
     is_jhumki_inquiry = bool(re.search(
-        r"\b(?:jhumk[ai]|jhumkhe|jhumkas?|jhumkis?|chandbalis?)\b|(?:झुमका|झुमकी|झुमके|ઝુમકી|ઝુમકા)",
+        r"\b(?:jhumk[ai]|jhumkhe|jhumkas?|jhumkis?|chandbalis?|jhal[aoe]|jhalar|jhala)\b|(?:झुमका|झुमकी|झुमके|ઝુમકી|ઝુમકા|झाला|झाले|झालर|चांदबाली)",
         customer_query, re.I
     ))
     if is_jhumki_inquiry:
@@ -1225,7 +1238,7 @@ def generate_qwen_reply(
             p for p in all_prods
             if any(k in (p.get("title") or "").lower() for k in ["drop", "dangle"])
             and "earring" in (p.get("title") or "").lower()
-            and float(p.get("price") or 0) >= 300
+            and float(p.get("price") or 0) >= 200
         ]
         chosen_drops = drop_alternatives[:2] if drop_alternatives else []
         chosen_first = chosen_drops[0] if chosen_drops else None
@@ -1233,20 +1246,20 @@ def generate_qwen_reply(
 
         if re.search(r"[\u0900-\u097F]", customer_query):
             jhumki_reply = (
-                "हमारे पास अभी ट्रेडिशनल डोम झुमकी उपलब्ध नहीं है जी। "
-                "लेकिन हमारे पास बहुत ही सुंदर और क्लासिक ड्राप और डैंगल इयररिंग्स हैं जो ट्रेडिशनल और पार्टी वियर दोनों के साथ बहुत प्यारे लगते हैं! "
+                "हमारे पास अभी ट्रेडिशनल डोम झुमकी या भारी झाला उपलब्ध नहीं है जी। "
+                "लेकिन हमारे पास बहुत ही सुंदर ड्रॉप और डैंगल इयररिंग्स हैं जो ट्रेडिशनल और पार्टी वियर दोनों के साथ बहुत प्यारे लगते हैं! "
                 "क्या आप इनमें से कोई स्टाइल देखना पसंद करेंगे?"
             )
         elif re.search(r"[\u0A80-\u0AFF]", customer_query):
             jhumki_reply = (
-                "અમારી પાસે હમણાં ટ્રેડિશનલ ઝુમકી ઉપલબ્ધ નથી જી. "
+                "અમારી પાસે હમણાં ટ્રેડિશનલ ઝુમકી કે ઝાલા ઉપલબ્ધ નથી જી. "
                 "પણ અમારી પાસે ખૂબ જ સુંદર અને ક્લાસી ડ્રોપ અને ડેંગલ ઇયરરિંગ્સ છે જે ટ્રેડિશનલ અને પાર્ટી વેર સાથે ખૂબ જ સરસ લાગે છે! "
                 "શું તમે આ ડિઝાઇન્સ જોવા માંગો છો?"
             )
         else:
             jhumki_reply = (
-                "Hamare paas abhi traditional dome jhumki uplabdh nahi hai ji. "
-                "Lekin hamare paas bohot sundar drop aur dangle earrings hain jo traditional aur party wear ke saath kaafi stylish lagte hain! "
+                "Hamare paas abhi traditional heavy jhala ya dome jhumki uplabdh nahi hai ji. "
+                "Lekin hamare paas bohot sundar gold-plated drop aur dangle earrings hain jo traditional aur party wear ke saath kaafi stylish lagte hain! "
                 "Aapko yeh alternative drop designs kaise lage?"
             )
         return {

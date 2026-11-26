@@ -23,8 +23,9 @@ CATEGORY_SYNONYMS: Dict[str, List[str]] = {
         "earring", "earrings", "ear ring", "ear rings", "jhumka", "jhumki", "jhumkhe", "jhumkas",
         "jhumkis", "bali", "balis", "baliyan", "stud", "studs", "sui dhaaga", "suidhaaga",
         "kaan ke", "kan ke", "kaan ki", "kan ki", "latkan", "tops", "ear drop", "hangings",
+        "jhala", "jhale", "jhalo", "jhalar", "jhal", "chandbali", "chandbalis",
         "झुमका", "झुमकी", "झुमके", "बाली", "इयररिंग", "इयरिंग्स", "कान के", "कान की", "सुई धागा",
-        "ઇયરરિંગ", "ઝુમકા", "બુટ્ટી"
+        "झाला", "झाले", "झालर", "चांदबाली", "ઇયરરિંગ", "ઝુમકા", "બુટ્ટી", "ઝાલા"
     ],
     "bangle": [
         "bangle", "bangles", "banglez", "chudi", "choodi", "chudiya", "chudiyan", "choodiyan",
