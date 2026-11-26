@@ -9,6 +9,7 @@ venv/
 env/
 .env
 backend/.env
+frontend/.env
 frontend/.env.local
 frontend/.env.development.local
 frontend/.env.test.local

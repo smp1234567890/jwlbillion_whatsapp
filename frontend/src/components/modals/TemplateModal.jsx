@@ -1135,7 +1135,7 @@ export default function TemplateModal({
                                   <img
                                     src={
                                       (card.header_url && card.header_url.startsWith("/uploads/"))
-                                        ? "https://130-210-23-25.sslip.io" + card.header_url
+                                        ? (import.meta.env.VITE_API_URL || "") + card.header_url
                                         : (card.header_url || card.header_handle)
                                     }
                                     alt={"Card " + (cIdx + 1)}
@@ -1157,7 +1157,7 @@ export default function TemplateModal({
                                     type="button"
                                     onClick={() => {
                                       const fullUrl = (card.header_url && card.header_url.startsWith("/uploads/"))
-                                        ? "https://130-210-23-25.sslip.io" + card.header_url
+                                        ? (import.meta.env.VITE_API_URL || "") + card.header_url
                                         : (card.header_url || card.header_handle);
                                       setCropModalState({
                                         isOpen: true,
@@ -1776,7 +1776,7 @@ export default function TemplateModal({
                                 <img
                                   src={
                                     (c.header_url && c.header_url.startsWith("/uploads/"))
-                                      ? "https://130-210-23-25.sslip.io" + c.header_url
+                                      ? (import.meta.env.VITE_API_URL || "") + c.header_url
                                       : (c.header_url || c.header_handle)
                                   }
                                   alt={"Card " + (i + 1)}

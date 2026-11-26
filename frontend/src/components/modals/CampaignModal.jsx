@@ -108,12 +108,12 @@ export default function CampaignModal({
       let mappedUrl = "";
       if (currentTmpl.header_text && (currentTmpl.header_text.startsWith("http") || currentTmpl.header_text.startsWith("/uploads/"))) {
         mappedUrl = currentTmpl.header_text.startsWith("/uploads/")
-          ? `https://130-210-23-25.sslip.io${currentTmpl.header_text}`
+          ? `${import.meta.env.VITE_API_URL || ""}${currentTmpl.header_text}`
           : currentTmpl.header_text;
       } else if (currentTmpl.variable_mappings?.header?.value) {
         const val = currentTmpl.variable_mappings.header.value;
         mappedUrl = String(val).startsWith("/uploads/")
-          ? `https://130-210-23-25.sslip.io${val}`
+          ? `${import.meta.env.VITE_API_URL || ""}${val}`
           : String(val);
       } else if (currentTmpl.sample_values?.header_url) {
         mappedUrl = currentTmpl.sample_values.header_url;

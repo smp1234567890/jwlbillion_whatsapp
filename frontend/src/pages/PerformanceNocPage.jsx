@@ -720,7 +720,7 @@ export default function PerformanceNocPage({ token, handleTabChange }) {
                   return true;
                 })
                 .map((file) => {
-                  const mediaUrl = `${axios.defaults.baseURL || "https://130-210-23-25.sslip.io"}${file.url}`;
+                  const mediaUrl = `${axios.defaults.baseURL || import.meta.env.VITE_API_URL || ""}${file.url}`;
                   const isDel = deletingFile === file.name;
                   const isSelected = selectedFiles.includes(file.name);
 
