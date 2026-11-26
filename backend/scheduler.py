@@ -818,8 +818,80 @@ def start_scheduler():
             id="self_learning_chat_audit_sweep",
             replace_existing=True
         )
+        # 9. Conversion Recovery: Website Visit vs Checkout Follow-Ups (runs every 30 mins)
+        scheduler.add_job(
+            func=run_conversion_recovery_sweep,
+            trigger=IntervalTrigger(minutes=30),
+            id="conversion_recovery_sweep",
+            replace_existing=True
+        )
         scheduler.start()
         logger.info("APScheduler started successfully with daily sweep, continuous workflow engine, Meta template sync, Shopify sync, and 8:45 PM evening re-engagement.")
+
+def run_conversion_recovery_sweep():
+    """
+    Conversion Recovery Follow-Ups:
+    1. Received product link >= 2h ago, 0 clicks in link_clicks -> ask if they had trouble opening the link.
+    2. Clicked link in link_clicks >= 2h ago, 0 Shopify orders -> ask if they have any doubt on price/delivery/COD.
+    """
+    db = SessionLocal()
+    try:
+        from datetime import timedelta
+        from whatsapp_service import send_whatsapp_free_text
+        now = datetime.utcnow()
+        window_start = now - timedelta(hours=24)
+        two_hours_ago = now - timedelta(hours=2)
+
+        # Find customers sent a tracked link in the last 24h (but at least 2h ago)
+        link_msgs = (
+            db.query(models.ChatMessage.customer_phone, func.max(models.ChatMessage.created_at).label("sent_at"))
+            .filter(
+                models.ChatMessage.sender_type == "AGENT",
+                models.ChatMessage.text.ilike("%/r/u_%"),
+                models.ChatMessage.created_at >= window_start,
+                models.ChatMessage.created_at <= two_hours_ago
+            )
+            .group_by(models.ChatMessage.customer_phone)
+            .all()
+        )
+
+        for phone, sent_at in link_msgs:
+            # Skip if already sent conversion recovery in last 24h
+            already = (
+                db.query(models.ChatMessage)
+                .filter(
+                    models.ChatMessage.customer_phone == phone,
+                    models.ChatMessage.sender_type == "AGENT",
+                    models.ChatMessage.created_at >= window_start,
+                    (models.ChatMessage.text.ilike("%website visit ki thi%") | models.ChatMessage.text.ilike("%link kholne mein%"))
+                )
+                .first()
+            )
+            if already:
+                continue
+
+            # Check if customer already ordered (total_orders > 0 in Contact)
+            clean_p = phone.replace("+", "").strip()
+            contact = db.query(models.Contact).filter(models.Contact.phone.in_([phone, clean_p, f"+{clean_p}"])).first()
+            if contact and (contact.total_orders or 0) > 0 and contact.last_order_date and contact.last_order_date >= sent_at:
+                continue
+
+            clicked = (
+                db.query(models.LinkClick)
+                .filter(models.LinkClick.customer_phone.in_([phone, clean_p, f"+{clean_p}"]), models.LinkClick.clicked_at >= sent_at)
+                .first()
+            )
+            if not clicked:
+                msg = "Aapne abhi tak website par design check nahi kiya — kya aapko link kholne mein koi problem aayi ya aap kuch aur style dekhna chahenge?"
+                send_whatsapp_free_text(phone, msg, db=db)
+            else:
+                msg = "Maine dekha aapne website visit ki thi, par order complete nahi hua. Kya price, delivery time ya Cash on Delivery ko lekar koi doubt hai? Main abhi help kar sakti hoon!"
+                send_whatsapp_free_text(phone, msg, db=db)
+    except Exception as e:
+        logger.error(f"[Conversion Recovery] Error: {e}")
+    finally:
+        db.close()
+
 
 def run_self_learning_chat_audit_sweep():
     """

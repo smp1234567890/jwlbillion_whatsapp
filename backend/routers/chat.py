@@ -1261,6 +1261,99 @@ def toggle_customer_ai(
     }
 
 
+@router.get("/product-analysis")
+def get_product_analysis(
+    days: int = 30,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
+    """
+    Aggregates unique customer product/category demand (broken down by Women's / Men's / Unspecified)
+    and surfaces uncarried/missing product requests including customer-shared images.
+    """
+    from datetime import datetime, timedelta
+    import re
+    from services.hinglish_dictionary import detect_categories
+
+    cutoff = datetime.utcnow() - timedelta(days=max(1, min(days, 90)))
+    msgs = (
+        db.query(models.ChatMessage)
+        .filter(models.ChatMessage.created_at >= cutoff)
+        .order_by(models.ChatMessage.created_at.asc())
+        .all()
+    )
+
+    # Group messages by customer_phone
+    by_phone = {}
+    for m in msgs:
+        by_phone.setdefault(m.customer_phone, []).append(m)
+
+    # Fetch contact names
+    phones = list(by_phone.keys())
+    contacts_map = {}
+    if phones:
+        for c in db.query(models.Contact).filter(models.Contact.phone.in_(phones)).all():
+            contacts_map[c.phone] = c.name
+
+    categories_list = ["necklace", "earring", "mangalsutra", "ring", "chain", "bracelet", "bangle", "anklet", "set"]
+    demand = {cat: {"category": cat.title(), "women": set(), "men": set(), "unspecified": set()} for cat in categories_list}
+    missing_requests = []
+
+    for phone, p_msgs in by_phone.items():
+        cust_texts = " ".join((m.text or "") for m in p_msgs if m.sender_type == "CUSTOMER").lower()
+        # Determine gender for this customer
+        is_women = bool(re.search(r"\b(?:women|womens|ladies|ledis|girls?|female|wife|sister|mangalsutra|jhumka|payal|chudi|kangan)\b", cust_texts))
+        is_men = bool(re.search(r"\b(?:men|mens|gents|boys?|husband|bhai|kada)\b", cust_texts))
+        gender_key = "women" if (is_women and not is_men) else ("men" if (is_men and not is_women) else "unspecified")
+
+        cats = set(detect_categories(cust_texts))
+        for c in cats:
+            if c in demand:
+                demand[c][gender_key].add(phone)
+
+        # Check for customer-shared images or uncarried item replies
+        cust_images = [m for m in p_msgs if m.sender_type == "CUSTOMER" and m.media_url]
+        agent_unavailable = any(
+            m.sender_type == "AGENT" and any(k in (m.text or "").lower() for k in ["available nahi", "uplabdh nahi", "do not carry", "currently do not have"])
+            for m in p_msgs
+        )
+        if cust_images or agent_unavailable:
+            latest_img = cust_images[-1].media_url if cust_images else None
+            last_cust_msg = next((m.text for m in reversed(p_msgs) if m.sender_type == "CUSTOMER" and m.text and m.text != "[IMAGE]"), "")
+            missing_requests.append({
+                "phone": phone,
+                "name": contacts_map.get(phone) or "Customer",
+                "categories": sorted(list(cats)) if cats else ["unspecified"],
+                "gender": gender_key,
+                "image_url": latest_img,
+                "query": last_cust_msg[:180],
+                "unavailable_flagged": agent_unavailable,
+                "last_at": p_msgs[-1].created_at.isoformat() if p_msgs[-1].created_at else None
+            })
+
+    category_summary = []
+    for cat in categories_list:
+        w = len(demand[cat]["women"])
+        m = len(demand[cat]["men"])
+        u = len(demand[cat]["unspecified"])
+        total = len(demand[cat]["women"] | demand[cat]["men"] | demand[cat]["unspecified"])
+        category_summary.append({
+            "category": demand[cat]["category"],
+            "women_count": w,
+            "men_count": m,
+            "unspecified_count": u,
+            "unique_customers": total
+        })
+    category_summary.sort(key=lambda x: x["unique_customers"], reverse=True)
+
+    return {
+        "status": "success",
+        "days": days,
+        "category_summary": category_summary,
+        "missing_and_image_requests": sorted(missing_requests, key=lambda x: x["last_at"] or "", reverse=True)[:50]
+    }
+
+
 
 
 
