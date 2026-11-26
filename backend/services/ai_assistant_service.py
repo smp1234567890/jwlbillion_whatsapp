@@ -1044,18 +1044,40 @@ def generate_qwen_reply(
     """
     q_clean = (customer_query or "").strip().lower()
 
-    # Look up contact name from DB if not passed directly
+    # Look up contact name & saved customer memory profile from DB
     raw_contact_name = customer_name
-    if not raw_contact_name and db and customer_phone:
+    contact_row = None
+    if db and customer_phone:
         try:
             clean_p = customer_phone.replace("+", "").strip()
-            c_row = db.query(models.Contact).filter(
+            contact_row = db.query(models.Contact).filter(
                 models.Contact.phone.in_([customer_phone, clean_p, f"+{clean_p}"])
             ).first()
-            if c_row and c_row.name:
-                raw_contact_name = c_row.name
+            if not raw_contact_name and contact_row and contact_row.name:
+                raw_contact_name = contact_row.name
         except Exception:
             pass
+
+    # ── 4. Auto-Pause & Escalate to Human on Frustration or Wholesale/Bulk Inquiries ──
+    is_frustrated_or_bulk = bool(re.search(
+        r"\b(?:samajh\s*nahi|galat\s*bhej|baat\s*karao|human|agent|manager|wholesale|bulk|shop\s*ke\s*liye|50\s*pieces|100\s*pieces)\b",
+        q_clean, re.I
+    ))
+    if is_frustrated_or_bulk and contact_row and db:
+        try:
+            from sqlalchemy.orm.attributes import flag_modified
+            attrs = dict(contact_row.custom_attributes or {})
+            attrs["ai_disabled"] = True
+            contact_row.custom_attributes = attrs
+            flag_modified(contact_row, "custom_attributes")
+            db.commit()
+        except Exception:
+            pass
+        return {
+            "status": "success",
+            "reply": "Bilkul ji, main abhi hamare senior stylist ko connect kar rahi hoon jo aapko personally assist karenge!",
+            "model": "human-escalation"
+        }
 
     first_name = extract_clean_first_name(raw_contact_name)
     inferred_gender = infer_gender_from_name(first_name)
@@ -1397,6 +1419,16 @@ def generate_qwen_reply(
         prompt_parts.append(
             f"Customer Gender Hint (from name): Likely {gender_label}. If they ask broadly for 'latest collection' or 'designs' without specifying gender, prioritize {gender_label} collection instead of asking 'Ladies ya Men's?'."
         )
+    # ── 1. Customer Memory Profile (persisted preferences in Contact.custom_attributes) ──
+    if contact_row and isinstance(contact_row.custom_attributes, dict):
+        mem = contact_row.custom_attributes.get("ai_memory")
+        if mem:
+            prompt_parts.append(f"Saved Customer Memory Profile: {mem}")
+    # ── 2. Visual Attribute Tagging & 3. Complete-the-Look Upselling ──
+    prompt_parts.append(
+        "UPSELLING & VISUAL STYLING: When a customer likes a necklace or mangalsutra, naturally suggest 1 matching earring or bracelet in the same gold/AD finish to complete the look (without being pushy). "
+        "When describing a product, highlight its visual style (e.g. tear-drop, double-layer, floral, minimal, stone-studded) so it matches what they see in the photo."
+    )
     if chat_history:
         prompt_parts.append(chat_history)
 
