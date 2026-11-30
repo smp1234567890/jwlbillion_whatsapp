@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://130-210-23-25.sslip.io/api/$1"
+    }
+  ]
+}
