@@ -750,6 +750,27 @@ export default function LiveChatPage({
 
           {/* Conversation List */}
           <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+            {(() => {
+              const digits = searchTerm.replace(/\D/g, "");
+              const targetPhone = digits.length === 10 ? `+91${digits}` : digits.length > 10 ? `+${digits}` : "";
+              const hasExact = targetPhone && chatConversations.some((c) => c.customer_phone === targetPhone);
+              if (!targetPhone || hasExact) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => handleSelectConversation(targetPhone)}
+                  className="w-full p-3.5 text-left bg-emerald-50 hover:bg-emerald-100 transition flex items-center gap-3 border-b border-emerald-100 cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded-full bg-[#25D366] text-black font-bold flex items-center justify-center flex-shrink-0 text-sm">
+                    +
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-gray-900 truncate">Start new chat with {targetPhone}</div>
+                    <div className="text-[11px] text-emerald-700">Send Direct Send message, PDF, or image</div>
+                  </div>
+                </button>
+              );
+            })()}
             {chatConversations
               .filter((conv) => {
                 if (chatFilterUnreadOnly && (conv.unread_count || 0) === 0) return false;
