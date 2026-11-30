@@ -566,6 +566,7 @@ def send_agent_reply(
             payload.text,
             sender_user=current_user.username,
             db=db,
+            bypass_policy=bool(send_category),
             phone_number_id=active_phone_id,
             api_token=active_token,
             reply_to_meta_message_id=reply_to_meta_id,
@@ -747,6 +748,7 @@ async def send_chat_media_message(
         filename=orig_filename,
         sender_user=current_user.username,
         db=db,
+        bypass_policy=bool(send_category),
         phone_number_id=active_phone_id,
         api_token=active_token,
         category=send_category
