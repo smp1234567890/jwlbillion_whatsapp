@@ -527,12 +527,12 @@ def send_agent_reply(
         active_token = config.SUPPORT_WHATSAPP_API_TOKEN if (is_support_chat and config.SUPPORT_WHATSAPP_API_TOKEN) else config.WHATSAPP_API_TOKEN
         active_phone_id = config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID if (is_support_chat and config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID) else config.WHATSAPP_PHONE_NUMBER_ID
 
+        # 3. Meta 24-Hour Customer Service Window / Direct Send Check
+        send_category = None
         if active_token and active_phone_id and not last_inbound_msg:
-            logger.warning(f"[Chat Service Window] Customer {clean_phone} is outside Meta's 24-hour service window.")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Outside Meta's 24-hour customer service window. Free-form text is prohibited; please initiate contact using an approved WhatsApp template."
-            )
+            # Account is eligible for Direct Send utility messaging outside 24h window
+            send_category = "utility"
+            logger.info(f"[Direct Send] Customer {clean_phone} is outside 24h window; routing via Direct Send utility.")
 
         # 4. Daily Send Limit Guardrail
         under_limit, count_today = check_daily_limit(db)
@@ -568,7 +568,8 @@ def send_agent_reply(
             db=db,
             phone_number_id=active_phone_id,
             api_token=active_token,
-            reply_to_meta_message_id=reply_to_meta_id
+            reply_to_meta_message_id=reply_to_meta_id,
+            category=send_category
         )
         msg_id = res.get("message_id")
         status_str = "SENT" if res.get("status") in ["success", "success_simulated"] else "FAILED"
@@ -673,12 +674,12 @@ async def send_chat_media_message(
     active_token = config.SUPPORT_WHATSAPP_API_TOKEN if (is_support_chat and config.SUPPORT_WHATSAPP_API_TOKEN) else config.WHATSAPP_API_TOKEN
     active_phone_id = config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID if (is_support_chat and config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID) else config.WHATSAPP_PHONE_NUMBER_ID
 
+    # 3. Meta 24-Hour Customer Service Window / Direct Send Check
+    send_category = None
     if active_token and active_phone_id and not last_inbound_msg:
-        logger.warning(f"[Chat Media Service Window] Customer {clean_phone} is outside Meta's 24-hour service window.")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Outside Meta's 24-hour customer service window. Free-form media is prohibited; please initiate contact using an approved WhatsApp template."
-        )
+        # Account is eligible for Direct Send utility messaging outside 24h window
+        send_category = "utility"
+        logger.info(f"[Direct Send Media] Customer {clean_phone} is outside 24h window; routing via Direct Send utility.")
 
     # 4. Daily Send Limit Guardrail
     under_limit, count_today = check_daily_limit(db)
@@ -747,7 +748,8 @@ async def send_chat_media_message(
         sender_user=current_user.username,
         db=db,
         phone_number_id=active_phone_id,
-        api_token=active_token
+        api_token=active_token,
+        category=send_category
     )
 
     msg_id = res.get("message_id")
