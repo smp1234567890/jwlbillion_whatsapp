@@ -1299,6 +1299,30 @@ export default function App() {
   const [hasMoreConversations, setHasMoreConversations] = useState(true);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
 
+  const searchChatConversations = async (query) => {
+    if (!token || !query || !query.trim()) return;
+    try {
+      const res = await axios.get("/api/chat/conversations", {
+        params: { limit: 50, offset: 0, support_only: false, search: query.trim() },
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const convs = res.data || [];
+      if (convs.length === 0) return;
+      setChatConversations((prev) => {
+        const map = new Map();
+        prev.forEach((c) => map.set(c.customer_phone, c));
+        convs.forEach((c) => {
+          if (!(c.customer_phone || "").startsWith("fb_") && !(c.customer_phone || "").startsWith("ig_")) {
+            map.set(c.customer_phone, c);
+          }
+        });
+        return Array.from(map.values()).sort(
+          (a, b) => new Date(b.last_message_time || 0) - new Date(a.last_message_time || 0)
+        );
+      });
+    } catch {}
+  };
+
   const fetchChatConversations = async (silent = false, reset = false) => {
     if (!token || isFetchingConversationsRef.current) return;
     isFetchingConversationsRef.current = true;
@@ -2927,6 +2951,8 @@ export default function App() {
           {activePlatform !== "whatsapp" ? (
             activeTab === "fb_messages" ? (
               <LiveChatPage
+              onSearchConversations={searchChatConversations}
+                onSearchConversations={searchChatConversations}
                 chatConversations={chatConversations.filter(c => (c.customer_phone || "").startsWith("fb_"))}
                 chatMessages={chatMessages}
                 selectedChatPhone={selectedChatPhone}
@@ -2960,6 +2986,8 @@ export default function App() {
               />
             ) : activeTab === "ig_dms" ? (
               <LiveChatPage
+              onSearchConversations={searchChatConversations}
+                onSearchConversations={searchChatConversations}
                 chatConversations={chatConversations.filter(c => (c.customer_phone || "").startsWith("ig_"))}
                 chatMessages={chatMessages}
                 selectedChatPhone={selectedChatPhone}
@@ -3203,6 +3231,7 @@ export default function App() {
 
           {activeTab === "chat" && (
             <LiveChatPage
+              onSearchConversations={searchChatConversations}
               chatConversations={chatConversations.filter(c => !(c.customer_phone || "").startsWith("fb_") && !(c.customer_phone || "").startsWith("ig_"))}
               chatMessages={chatMessages}
               selectedChatPhone={selectedChatPhone}
@@ -3238,6 +3267,7 @@ export default function App() {
 
           {activeTab === "support_chat" && (
             <LiveChatPage
+              onSearchConversations={searchChatConversations}
               chatConversations={supportConversations}
               chatMessages={supportMessages}
               selectedChatPhone={selectedSupportPhone}

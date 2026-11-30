@@ -109,6 +109,7 @@ export default function LiveChatPage({
   setChatSoundEnabled,
   playIncomingMessageSound,
   searchTerm,
+  onSearchConversations,
   setSearchTerm,
   contacts = [],
   handleSelectConversation,
@@ -145,6 +146,12 @@ export default function LiveChatPage({
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [aiToggling, setAiToggling] = useState(false);
   const profileDrawerOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!onSearchConversations || !searchTerm || !searchTerm.trim()) return;
+    const timer = setTimeout(() => onSearchConversations(searchTerm), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   useEffect(() => {
     profileDrawerOpenRef.current = profileDrawerOpen;
