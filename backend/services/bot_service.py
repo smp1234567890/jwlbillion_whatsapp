@@ -1195,19 +1195,37 @@ def handle_inbound_auto_reply(
 
     # -------------------------------------------------------------
     # 2b. Cash on Delivery (COD) Priority Check
-    # Ensures "Cash on delivery" queries NEVER get hijacked by order tracking
+    # Ensures "Cash on delivery" queries NEVER get hijacked by order tracking,
+    # but ONLY triggers as a fallback when there is NO active product conversation.
+    # If the customer is already in a conversation (or discussing a product),
+    # let the AI Assistant handle it with full conversational context!
     # -------------------------------------------------------------
     is_cod_inquiry = any(re.search(p, text_clean, re.I) for p in COD_QUERY_PATTERNS)
     if is_cod_inquiry:
-        cod_reply = (
-            "Haan ji, 100% Cash on Delivery (COD) uplabdh hai pure India mein!\n\n"
-            "Parcel milne par hi aapko cash dena hai. Hamari official website par aap directly COD order place kar sakte hain:\n"
-            "https://jwlbillion.com\n\n"
-            "Aapko kaun sa jewellery design sabse zyada pasand aaya?"
-        )
-        res = send_whatsapp_free_text(sender_phone, cod_reply, db=db)
-        _save_bot_message(db, sender_phone, cod_reply, res.get("message_id"))
-        return res
+        # Check if customer already has recent chat history in DB
+        has_recent_chat = False
+        if db and sender_phone:
+            try:
+                from models import ChatMessage
+                clean_p = sender_phone.replace("+", "").strip()
+                recent_count = db.query(ChatMessage).filter(
+                    ChatMessage.customer_phone.in_([sender_phone, clean_p, f"+{clean_p}"])
+                ).count()
+                if recent_count > 1:
+                    has_recent_chat = True
+            except Exception:
+                pass
+
+        if not has_recent_chat:
+            cod_reply = (
+                "Haan ji, 100% Cash on Delivery (COD) uplabdh hai pure India mein!\n\n"
+                "Parcel milne par hi aapko cash dena hai. Hamari official website par aap directly COD order place kar sakte hain:\n"
+                "https://jwlbillion.com\n\n"
+                "Aapko kaun sa jewellery design dekhna hai?"
+            )
+            res = send_whatsapp_free_text(sender_phone, cod_reply, db=db)
+            _save_bot_message(db, sender_phone, cod_reply, res.get("message_id"))
+            return res
 
     # -------------------------------------------------------------
     # 3. Check for Order Tracking Intent (e.g. "where is my order", "track")
@@ -1262,11 +1280,9 @@ def handle_inbound_auto_reply(
             from services.ai_assistant_service import _clean_product_photo
             qwen_text = rewrite_text_links(qwen_text, sender_phone, source="ai_chat")
 
-            # Support sending multiple product images if AI recommended multiple designs (up to 3)
-            # If customer specifically asked for designs/photos ("dikhao", "bhejo", "options", "photos", etc.),
-            # ensure images are always dispatched even if previously viewed.
-            explicit_design_request = bool(re.search(
-                r"\b(?:design|designs|photo|photos|pic|pics|image|images|dikhao|dekhao|dekhna|bhejo|options|aur|dusra|chain|necklace|earring|ring|bracelet|kada|anklet)\b",
+            # Only bypass the 24h duplicate-image guard if the customer explicitly asks to re-send a photo
+            explicit_resend_request = bool(re.search(
+                r"\b(?:wapas|dobara|phir\s*se|again|resend)\b",
                 text_clean, re.I
             ))
 
@@ -1279,13 +1295,13 @@ def handle_inbound_auto_reply(
                 if not prod_img:
                     continue
 
-                # Check if this customer already received this exact image in the last 60 seconds (prevents accidental double taps)
-                if db and sender_phone and not explicit_design_request:
+                # Skip re-sending the exact same product image within 24 hours
+                if db and sender_phone and not explicit_resend_request:
                     try:
                         from models import ChatMessage
                         from datetime import datetime, timedelta
                         clean_p = sender_phone.replace("+", "")
-                        cutoff = datetime.utcnow() - timedelta(seconds=60)
+                        cutoff = datetime.utcnow() - timedelta(hours=24)
                         already_sent = db.query(ChatMessage).filter(
                             ChatMessage.customer_phone.in_([sender_phone, clean_p]),
                             ChatMessage.sender_type != "CUSTOMER",
