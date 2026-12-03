@@ -9,6 +9,10 @@
       "destination": "https://130-210-23-25.sslip.io/r/:path*"
     },
     {
+      "source": "/uploads/:path*",
+      "destination": "https://130-210-23-25.sslip.io/uploads/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
