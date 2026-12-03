@@ -838,6 +838,7 @@ def run_conversion_recovery_sweep():
     try:
         from datetime import timedelta
         from whatsapp_service import send_whatsapp_free_text
+        from services.bot_service import _save_bot_message
         now = datetime.utcnow()
         window_start = now - timedelta(hours=24)
         two_hours_ago = now - timedelta(hours=2)
@@ -983,6 +984,7 @@ def run_smart_sales_followup_sweep():
     try:
         from datetime import timedelta
         from whatsapp_service import send_whatsapp_free_text
+        from services.bot_service import _save_bot_message
         now = datetime.utcnow()
         cutoff_24h = now - timedelta(hours=24)
 
@@ -1037,13 +1039,15 @@ def run_smart_sales_followup_sweep():
 
             if followups_after == 0 and 15 <= mins_since_last < 240:
                 msg_15m = "Aapko inme se kaunsa design pasand aaya? Agar budget ya style mein kuch aur dekhna ho toh bataiye."
-                send_whatsapp_free_text(phone, msg_15m, db=db)
+                res = send_whatsapp_free_text(phone, msg_15m, db=db)
+                _save_bot_message(db, phone, msg_15m, (res or {}).get("message_id"))
             elif followups_after == 1 and mins_since_last >= 240:
                 msg_4h = (
                     "Reminder: In sabhi designs par 100% Cash on Delivery aur 7-Day Easy Return available hai. "
                     "Aap hamari website https://jwlbillion.com ya Android App (https://play.google.com/store/apps/details?id=com.dreams.jwlbillion) se bina kisi risk ke order kar sakte hain."
                 )
-                send_whatsapp_free_text(phone, msg_4h, db=db)
+                res = send_whatsapp_free_text(phone, msg_4h, db=db)
+                _save_bot_message(db, phone, msg_4h, (res or {}).get("message_id"))
     except Exception as e:
         logger.error(f"[Smart Follow-Up Sweep] Error: {e}")
     finally:
