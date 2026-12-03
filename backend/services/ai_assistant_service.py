@@ -20,6 +20,7 @@ import os
 import base64
 import urllib.request
 import urllib.error
+from datetime import datetime, timedelta
 from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session
 
@@ -112,6 +113,9 @@ def extract_clean_first_name(raw_name: Optional[str]) -> Optional[str]:
 
     tokens = cleaned_full.split()
     first_token = tokens[0] if tokens else ""
+    # Reject handles/usernames that contain numbers or underscores (e.g. rawatsabu1980, sayrasiddique987)
+    if re.search(r'[0-9_]', first_token):
+        return None
     # Strip any special symbols or non-alpha unicode
     clean = re.sub(r'[^a-zA-Z\u0900-\u097F\u0A80-\u0AFF]', '', first_token)
     if len(clean) < 2 or len(clean) > 20:
@@ -251,7 +255,7 @@ Stylist: "Namaste! Hamari jewellery collection ₹270 se shuru hoti hai! Sath hi
 
 [Scenario B: Specific Product Price Inquiry]
 Customer: "Kitne ki hogi yeh chain?"
-Stylist: "Yeh premium Gold-Plated Link Chain sirf ₹950 ki hai ji! Isme Cash on Delivery (COD) aur 7-day easy replacement policy bhi available hai. Aap is link se directly order book kar sakte hain: [Link]"
+Stylist: "Yeh premium Gold-Plated Link Chain sirf ₹950 ki hai ji! Isme Cash on Delivery (COD) aur 7-day easy replacement policy bhi available hai. Aap is link se website par directly order place kar sakte hain: [Link]"
 
 [Scenario C: Broad Discovery Query]
 Customer: "Gala ke har"
@@ -276,17 +280,40 @@ def is_forbidden_query(query: str) -> bool:
     return False
 
 
-def get_recent_chat_history(sender_phone: str, db: Optional[Session], limit: int = 15) -> str:
-    """Fetches recent conversation messages from the database to give Qwen true conversational memory."""
+def _load_visual_catalog_cache() -> Dict[str, str]:
+    """Loads cached 1-line visual descriptions keyed by Shopify product ID."""
+    for path in ("/app/uploads/visual_catalog_cache.json", os.path.join("uploads", "visual_catalog_cache.json")):
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+            except Exception:
+                pass
+    return {}
+
+
+def _extract_customer_only_history(chat_history: str) -> str:
+    """Returns only 'Customer:' lines from formatted chat history so bot replies never pollute qualification checks."""
+    if not chat_history:
+        return ""
+    return "\n".join(line for line in chat_history.splitlines() if line.startswith("Customer:"))
+
+
+def get_recent_chat_history(sender_phone: str, db: Optional[Session], limit: int = 15, days: int = 3) -> str:
+    """Fetches recent conversation messages (past 3 days max) from the database for conversational memory."""
     if not db or not sender_phone:
         return ""
     try:
         clean_p = sender_phone.replace("+", "").replace(" ", "").replace("-", "")
-        # Look up messages by sender phone variants
+        cutoff = datetime.utcnow() - timedelta(days=days)
+        # Look up messages by sender phone variants within the active 3-day window
         msgs = (
             db.query(models.ChatMessage)
             .filter(
-                models.ChatMessage.customer_phone.in_([sender_phone, clean_p, f"+{clean_p}"])
+                models.ChatMessage.customer_phone.in_([sender_phone, clean_p, f"+{clean_p}"]),
+                models.ChatMessage.created_at >= cutoff,
             )
             .order_by(models.ChatMessage.created_at.desc())
             .limit(limit)
@@ -296,10 +323,12 @@ def get_recent_chat_history(sender_phone: str, db: Optional[Session], limit: int
             return ""
 
         msgs.reverse()
-        history_lines = ["Recent Conversation History:"]
+        history_lines = ["Recent Conversation History (last 3 days):"]
         for m in msgs:
             sender = "Customer" if m.sender_type == "CUSTOMER" else "JWL Stylist"
             body = (m.text or "").strip()
+            # Scrub any legacy backend redirect links so LLM never echoes them
+            body = re.sub(r"https?://130-210-23-25\.sslip\.io/r/\S+", "[product link]", body)
             if m.media_url and (not body or body == "[IMAGE]"):
                 body = f"[Customer shared photo: {m.media_url}]"
             # If customer or message tagged/quoted another message, surface it in the history
@@ -308,7 +337,7 @@ def get_recent_chat_history(sender_phone: str, db: Optional[Session], limit: int
                 body = f"[Replying to: \"{q_txt}\"] {body}".strip()
             if body and not body.startswith("Sent interactive"):
                 history_lines.append(f"{sender}: {body}")
-        
+
         return "\n".join(history_lines)
     except Exception as e:
         logger.warning(f"[AI Service] Error loading chat history: {e}")
@@ -738,7 +767,9 @@ def _call_gemini_semantic_match(
     image_bytes: Optional[bytes] = None,
     image_mime_type: Optional[str] = None,
     customer_name: Optional[str] = None,
-    customer_gender: Optional[str] = None
+    customer_gender: Optional[str] = None,
+    learned_context: str = "",
+    customer_memory: str = ""
 ) -> Optional[dict]:
     """
     Directly feeds the customer's raw query and optional image to Gemini 2.5 Flash.
@@ -752,7 +783,8 @@ def _call_gemini_semantic_match(
         if not products:
             return None
 
-        # Build compact catalog summary for LLM context
+        # Build compact catalog summary for LLM context (including cached visual traits)
+        visual_cache = _load_visual_catalog_cache()
         catalog_summary = []
         prod_map = {}
         for p in products:
@@ -768,11 +800,14 @@ def _call_gemini_semantic_match(
             }
             if p.get("compare_at_price"):
                 item["mrp"] = p.get("compare_at_price")
+            if visual_cache.get(pid):
+                item["vis"] = visual_cache[pid]
             catalog_summary.append(item)
 
         system_instruction = (
             "You are the Master Luxury Jewelry Stylist and Sales Closer for JWL Billion (jwlbillion.com), with 50+ years of heritage sales expertise.\n"
             "JWL Billion crafts luxury gold-plated, silver-finish, American Diamond (CZ) jewelry for BOTH Men and Women with 1-micron anti-tarnish finish that looks indistinguishable from 22K real gold.\n\n"
+            "NO WHATSAPP ORDER BOOKING: We do NOT take or book orders on WhatsApp. NEVER ask 'Aap inhe order karne ke liye ready hain?', 'Kya main order book kar du?', or offer to book directly in chat. Always direct the customer to order directly on our official website (https://jwlbillion.com) with Cash on Delivery (COD) and 7-day easy replacement.\n\n"
             "8 CORE SALES MASTERY RULES:\n"
             "1. Customer Personalization & Respectful Name Timing (The 'Ji' Protocol):\n"
             f"   - Customer First Name: {customer_name or 'None'}\n"
@@ -785,14 +820,15 @@ def _call_gemini_semantic_match(
             "2. Multilingual Natural Mirroring & Gender Matching:\n"
             "   - Understand customer queries in ANY language or dialect (Hindi, Gujarati, Hinglish, English, Gujlish, etc.).\n"
             "   - Strictly match GENDER: If customer is female or asks for Women's/Ladies jewellery ('women's chain', 'ladies chain', 'ladies ke liye'), NEVER recommend products with 'For Men's' or Men's tags! If they ask for Men's/Gents jewellery, recommend only Men's designs.\n"
-            "   - For 'Women's Chain': Our catalog has 'Golden Grace Gold-Plated Chain Necklace for Women' (ID 8692233076908). Always prioritize this! If providing another option, include a delicate pendant chain necklace and explain: 'Ladies ke liye hamare paas Golden Grace Minimalist Chain available hai. Saath hi agar aapko chain ke saath delicate pendant pasand hai, toh yeh option bhi behad pyara hai!'. NEVER show Men's Chains for women.\n"
-            "3. Curated Choice Architecture (Rule of 2 Options) & Broad Catalog Inquiries:\n"
-            "   - When customer asks broadly for 'collections bhejiye', 'kuch bhi bhejiye', 'designs bhejo', or 'all items' WITHOUT naming a category or gender:\n"
-            "     * DO NOT dump women's pendant necklaces blindly!\n"
-            "     * Instead, warmly welcome them and ask a quick qualifying question: 'Hamare paas Men aur Women dono ke liye chains, necklaces, earrings, kadas aur rings ka bohot sundar collection hai! Aap apne liye dekh rahe hain ya gifting ke liye, aur kis category mein dekhna chahenge?'\n"
-            "     * Set matched_product_ids to [] (empty) so no random photos are sent before knowing what they actually want.\n"
-            "   - When a specific category or gender IS known: Show maximum 1 or 2 distinct curated options in matched_product_ids.\n"
-            "   - Position them smartly (e.g. 'Ek daily lightweight wear ke liye, aur dusra special occasion ke liye').\n"
+            "   - For 'Women's Chain': Our catalog has 'Golden Grace Gold-Plated Chain Necklace for Women' (ID 8692233076908). Always prioritize this! If providing another option, include a delicate pendant chain necklace (e.g. Gold Plated Diamond Pendant Necklace). NEVER show Men's Chains or Kadas (like Gold Chain Design Kada) for women asking for chains!\n"
+            "3. Consultative Salesman Qualification BEFORE Showing Products:\n"
+            "   - Think like an expert human jewellery salesperson: NEVER dump products blindly on a vague 1-2 word message.\n"
+            "   - When customer asks broadly ('collections bhejo', 'designs dikhao') OR sends a bare category ('Bracelet', 'Chain', 'Ring', 'Necklace', 'Gift') WITHOUT specifying WHO it is for (self vs gift, Men's/Gents vs Women's/Ladies) OR style/occasion (daily wear vs party/wedding, gold vs silver/AD), and has NOT answered that in the recent 3-day chat:\n"
+            "     * Set sales_stage to 'qualifying' and matched_product_ids to [] (empty).\n"
+            "     * Ask 1 warm, crisp 1-2 line clarifying question (e.g. 'Bilkul ji! Aap apne liye dekh rahe hain ya gifting ke liye — aur gents ke liye chahiye ya ladies ke liye? Gold finish pasand karenge ya silver?').\n"
+            "   - Once who/style is clear (or customer sent a specific product photo): Set sales_stage to 'presenting' and return maximum 1 or 2 exact matching products in matched_product_ids.\n"
+            "   - STRICT TEXT-TO-PHOTO LOCK: In 'reply', ONLY mention the exact products whose IDs you placed in matched_product_ids! NEVER mention an extra product, a different category, or a product without a matching ID. NEVER wrap URLs inside parentheses like (https://...).\n"
+            "   - HONEST PHOTO MATCHING: When customer sends a product photo ('Muje ye product chaiyya'), inspect the visual design (shape, pearl, stone color, plating) against catalog titles and 'vis' traits. If NO catalog item visually matches that exact design, honestly say 'Yeh exact design abhi stock mein nahi hai ji' before suggesting 1-2 closest alternatives.\n"
             "4. Value Justification Before Price (When Asked for Price):\n"
             "   - DO NOT quote prices unless the customer asks for price, rate, cost, or prize!\n"
             "   - When customer DOES ask for price ('Kitne ka hai?', 'Price?', 'prize', 'rate'):\n"
@@ -809,7 +845,7 @@ def _call_gemini_semantic_match(
             "   - Ask engaging low-friction choice questions:\n"
             "     * 'Aapko pehla wala minimalist design zyada pasand aaya ya second statement look?'\n"
             "     * 'Aap apne personal wear ke liye dekh rahe hain ya kisi khas ko gift dene ke liye?'\n"
-            "     * 'Agar aapko pasand ho, toh main aapka Cash on Delivery order yahin book karwa sakti hoon — bas apna area pincode bata dijiye!'\n"
+            "     * 'Aap hamari website se Cash on Delivery (COD) par directly order place kar sakte hain!'\n"
             "7. Mangalsutra & Catalog Variety:\n"
             "   - We have 13 distinct American Diamond & Gold-Plated Mangalsutras! Always cycle through different styles (floral, heart & infinity, drop, butterfly, triple heart). If customer asks for another design, pick fresh unshown ones.\n"
             "8. Earring Sub-type Matching & Uncarried Ethnic Styles:\n"
@@ -823,16 +859,24 @@ def _call_gemini_semantic_match(
             "OUTPUT FORMAT: Return a valid compact JSON object only with strictly escaped characters:\n"
             "{\n"
             '  "understood_intent": "Brief explanation of what the customer is asking for",\n'
+            '  "sales_stage": "qualifying" | "presenting" | "objection" | "closing",\n'
             '  "category": "necklace" | "earrings" | "rings" | "chains" | "bracelets" | "kadas" | "anklets" | "sets" | "uncarried" | "general_chat",\n'
-            '  "matched_product_ids": ["List of maximum 1 to 2 best matching product IDs from the store catalog, or empty if general chat, objection, or uncarried"],\n'
-            '  "reply": "Polite, high-converting stylist response in the customer\'s own language. Reassure COD is available on our website. If products match, include their direct links."\n'
+            '  "matched_product_ids": ["List of maximum 1 to 2 best matching product IDs from the store catalog, or empty when qualifying/general_chat/uncarried"],\n'
+            '  "reply": "Short 1-2 line polite stylist response in the customer\'s language. Never quote ₹ prices unless asked. Only mention products in matched_product_ids. Never put URLs in parentheses."\n'
             "}\n"
             "CRITICAL: Keep the reply string clean on a single escaped line. Escape all inner quotes and newlines with \\n."
         )
 
+        extra_context = ""
+        if customer_memory:
+            extra_context += f"\nSaved Customer Memory Profile: {customer_memory}\n"
+        if learned_context:
+            extra_context += f"\nPast QA Lessons & Rules to Follow:\n{learned_context}\n"
+
         user_content = (
             f"Customer Message: \"{customer_query}\"\n"
-            f"Recent Conversation History:\n{chat_history or 'None'}\n\n"
+            f"Recent Conversation History (last 3 days):\n{chat_history or 'None'}\n"
+            f"{extra_context}\n"
             f"Live Store Catalog ({len(catalog_summary)} products in stock):\n"
             f"{json.dumps(catalog_summary, ensure_ascii=False)}"
         )
@@ -850,11 +894,12 @@ def _call_gemini_semantic_match(
             "type": "OBJECT",
             "properties": {
                 "understood_intent": {"type": "STRING"},
+                "sales_stage": {"type": "STRING"},
                 "category": {"type": "STRING"},
                 "matched_product_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
                 "reply": {"type": "STRING"}
             },
-            "required": ["matched_product_ids", "reply"]
+            "required": ["sales_stage", "matched_product_ids", "reply"]
         }
 
         raw_resp = None
@@ -1095,12 +1140,13 @@ def generate_qwen_reply(
     first_name = extract_clean_first_name(raw_contact_name)
     inferred_gender = infer_gender_from_name(first_name)
 
-    # Retrieve recent chat history (up to 30 messages) so the AI has complete conversation context
-    chat_history = get_recent_chat_history(customer_phone, db, limit=30) if (customer_phone and db) else ""
+    # Retrieve recent chat history (past 3 days max) so stale chats never pollute replies
+    chat_history = get_recent_chat_history(customer_phone, db, limit=30, days=3) if (customer_phone and db) else ""
+    customer_only_history = _extract_customer_only_history(chat_history)
 
-    # Check if the customer previously stated their desired items in chat history
-    has_prior_context = bool(chat_history and any(
-        re.search(pat, chat_history, re.I)
+    # Check if the customer previously stated their desired items in the last 3 days
+    has_prior_context = bool(customer_only_history and any(
+        re.search(pat, customer_only_history, re.I)
         for pats in JEWELRY_CATEGORY_CANONICAL.values()
         for pat in pats
     ))
@@ -1211,8 +1257,10 @@ def generate_qwen_reply(
         return {"status": "success", "reply": trust_reply, "model": "playbook"}
 
     if re.search(r"\b(?:cod|cash\s*on\s*delivery)\b", q_clean):
-        cod_reply = "Haan ji, 100% Cash on Delivery (COD) uplabdh hai pure India mein! Parcel milne par hi cash dena hai. Aapko kaun sa design pasand aaya?"
-        return {"status": "success", "reply": cod_reply, "model": "playbook"}
+        if not has_prior_context:
+            cod_reply = "Haan ji, 100% Cash on Delivery (COD) uplabdh hai pure India mein! Parcel milne par hi cash dena hai. Aap kis category mein designs dekhna chahenge?"
+            return {"status": "success", "reply": cod_reply, "model": "playbook"}
+        # If there IS prior context, let Gemini/LLM answer with the exact product in context!
 
     if re.search(r"\b(?:expensive|mehnga|mahnga|thoda\s*kam|discount|offer|last\s*price|kam\s*karo)\b", q_clean):
         disc_reply = "Haan ji, samajh sakti hoon! Hamare paas ₹300 se lekar ₹2,000 tak har range mein sundar designs hain. Aap kis budget range (jaise ₹500–₹800) mein dekhna chahenge?"
@@ -1290,8 +1338,8 @@ def generate_qwen_reply(
         for cat in DUAL_GENDER_CATEGORIES
         for pat in JEWELRY_CATEGORY_CANONICAL.get(cat, [])
     )
-    # Check if gender was mentioned in current query or past customer messages
-    combined_convo_for_gender = f"{chat_history} {q_clean}".lower()
+    # Check if gender was mentioned in current query or past CUSTOMER messages (ignore bot's own past replies)
+    combined_convo_for_gender = f"{customer_only_history} {q_clean}".lower()
     has_gender_context = bool(re.search(
         r"\b(?:men|mens|male|mard|gents|boys?|husband|bhai|women|womens|ladies|ledis|ladis|ledies|girls?|female|aurat|wife|sister|didi|jhumk[ai]|jhumkhe|payal|mangalsutra|chudi|choodi|kangan|anklets?)\b|"
         r"(?:मेन्स|मेंस|जेंट्स|मर्द|लड़कों|आदमी|पुरुष|लेडीज|महिला|औरत|लड़कियों|મહિલા|લેડીઝ|મેન્સ|પુરુષ|झुमका|झुमकी|पायल|मंगलसूत्र|चूड़ी|कंगन)",
@@ -1328,11 +1376,13 @@ def generate_qwen_reply(
     if db and customer_phone:
         try:
             clean_p = customer_phone.replace("+", "").replace(" ", "").replace("-", "")
+            img_cutoff = datetime.utcnow() - timedelta(days=3)
             last_img_msg = (
                 db.query(models.ChatMessage)
                 .filter(
                     models.ChatMessage.customer_phone.in_([customer_phone, clean_p, f"+{clean_p}"]),
                     models.ChatMessage.sender_type == "CUSTOMER",
+                    models.ChatMessage.created_at >= img_cutoff,
                     (models.ChatMessage.message_type == "image") | (models.ChatMessage.media_url.isnot(None))
                 )
                 .order_by(models.ChatMessage.created_at.desc())
@@ -1360,23 +1410,31 @@ def generate_qwen_reply(
             logger.debug(f"[AI Service] Could not fetch customer image: {img_err}")
 
     # 3. DIRECT AI SEMANTIC & MULTIMODAL MATCHING PIPELINE
-    # Let Gemini 2.5 Flash understand natural language, regional dialects, and images directly
+    # Inject saved customer memory and self-learned QA rules directly into the primary prompt
+    saved_mem = ""
+    if contact_row and isinstance(contact_row.custom_attributes, dict):
+        saved_mem = str(contact_row.custom_attributes.get("ai_memory") or "")
+    learned_rules = get_top_learned_interactions(db, limit=5)
+
     gemini_match = _call_gemini_semantic_match(
         customer_query=customer_query,
         chat_history=chat_history,
         image_bytes=inbound_image_bytes,
         image_mime_type=inbound_image_mime,
         customer_name=first_name,
-        customer_gender=inferred_gender
+        customer_gender=inferred_gender,
+        learned_context=learned_rules,
+        customer_memory=saved_mem
     )
 
     if gemini_match and gemini_match.get("reply"):
+        clean_reply = re.sub(r"\(\s*(https?://[^\s\)]+)\s*\)", r"\1", gemini_match["reply"])
         rec_products = gemini_match.get("products") or []
         first_p = gemini_match.get("product") or (rec_products[0] if rec_products else None)
         first_img = gemini_match.get("image_url") or (_clean_product_photo(first_p) if first_p else None)
         return {
             "status": "success",
-            "reply": gemini_match["reply"],
+            "reply": clean_reply,
             "product": first_p,
             "products": rec_products[:3],
             "image_url": first_img,
@@ -1453,7 +1511,8 @@ def generate_qwen_reply(
     prompt_parts.append(
         f"New Customer Message: {customer_query}\n"
         f"Target Language: {lang_pref}\n"
-        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). STRICT 1-TO-2 LINES MAXIMUM! Customers skip long paragraphs. Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME. Keep it ultra-concise (1-2 lines maximum), warm, and engaging.\n"
+        f"CRITICAL INSTRUCTION: Reply in the customer's own language ({lang_pref}). STRICT 1-TO-2 LINES MAXIMUM! Customers skip long paragraphs. Always speak as a woman with polite feminine grammar (e.g. 'karti hoon', 'bataungi'). DO NOT USE ANY PERSONAL NAME.\n"
+        f"MANDATORY PRODUCT PRESENTATION: When Available Live Store Products are listed and the customer asks for designs, photos, or mentions a product/gender (e.g. 'aur design', 'ledis bhi', 'dikhao', 'men or women', 'ring'): You MUST actively recommend 1 or 2 specific designs with their EXACT product name, price in Rs, and Product Link from the listed products! Do NOT just ask what they like without giving designs, otherwise photos and links cannot be dispatched to the customer!\n"
         f"Female Stylist response:"
     )
 

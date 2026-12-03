@@ -11,7 +11,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import text
+from sqlalchemy import func, text
 from database import DATABASE_URL, SessionLocal
 import models
 from whatsapp_service import send_whatsapp_template
@@ -948,8 +948,9 @@ def run_self_learning_chat_audit_sweep():
 
             audit_prompt = (
                 "Review this WhatsApp jewellery sales chat. Did the AI make a clear mistake "
-                "(e.g., wrong product category, ignored negation like 'nahin', forgot prior context, "
-                "or asked 'pehla ya dusra' without sending photos)?\n"
+                "(e.g., dumped products without asking who it's for / gender / gift vs self / style, "
+                "quoted prices when customer didn't ask, mismatched product photo vs text, "
+                "used a 130-210-23-25.sslip.io link, ignored negation like 'nahin', or forgot context)?\n"
                 "If NO clear mistake, reply exactly: NO_MISTAKE\n"
                 "If YES, reply in 1 short sentence describing the rule the AI should follow next time.\n\n"
                 f"{transcript}"
@@ -958,7 +959,8 @@ def run_self_learning_chat_audit_sweep():
             if lesson and "NO_MISTAKE" not in lesson.upper() and len(lesson.strip()) > 10:
                 entry = models.AILearnedInteraction(
                     customer_query=f"[Auto-Audit {phone[-6:]}] {msgs[-1].text[:120] if msgs[-1].text else ''}",
-                    ideal_response=lesson.strip()[:400],
+                    agent_reply=f"[Rule] {lesson.strip()[:390]}",
+                    category="qa_lesson",
                     is_approved=True
                 )
                 db.add(entry)

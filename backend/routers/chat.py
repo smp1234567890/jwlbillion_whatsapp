@@ -823,6 +823,31 @@ def react_to_chat_message(
     db.commit()
     db.refresh(msg)
 
+    # Capture thumbs-down feedback on AI/Agent messages into self-learning table
+    if target_emoji == "👎" and msg.sender_type != "CUSTOMER" and msg.text:
+        try:
+            prev_cust = (
+                db.query(models.ChatMessage)
+                .filter(
+                    models.ChatMessage.customer_phone == msg.customer_phone,
+                    models.ChatMessage.sender_type == "CUSTOMER",
+                    models.ChatMessage.id < msg.id,
+                )
+                .order_by(models.ChatMessage.id.desc())
+                .first()
+            )
+            cust_q = (prev_cust.text or "[Image]")[:150] if prev_cust else "[Unknown]"
+            db.add(models.AILearnedInteraction(
+                customer_query=f"[ThumbsDown] Customer said: {cust_q}",
+                agent_reply=f"[Rule] Avoid repeating this bad reply: {(msg.text or '')[:280]}",
+                category="thumbs_down",
+                is_approved=True,
+            ))
+            db.commit()
+        except Exception as learn_err:
+            logger.debug(f"Could not log thumbs-down learning entry: {learn_err}")
+            db.rollback()
+
     # If the message has an active WhatsApp wamid, send reaction to Meta API
     meta_result = None
     if msg.meta_message_id:
