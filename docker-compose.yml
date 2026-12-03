@@ -1,4 +1,4 @@
-version: '3.8'
+version: '3.3'
 
 services:
   db:
@@ -35,6 +35,8 @@ services:
     environment:
       - SCHEDULER_ENABLED=false
       - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend/uploads:/app/uploads
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -52,6 +54,8 @@ services:
     environment:
       - SCHEDULER_ENABLED=true
       - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend/uploads:/app/uploads
     command: ["python", "worker.py"]
 
 volumes:
