@@ -95,6 +95,7 @@ import SegmentsPage from "./pages/SegmentsPage";
 import QuickRepliesPage from "./pages/QuickRepliesPage";
 import ChatAnalyticsPage from "./pages/ChatAnalyticsPage";
 import ProductAnalysisPage from "./pages/ProductAnalysisPage";
+import CustomerWaitingPage from "./pages/CustomerWaitingPage";
 import LeadInterestReportPage from "./pages/LeadInterestReportPage";
 import ConfirmModal from "./components/modals/ConfirmModal";
 
@@ -2601,7 +2602,8 @@ export default function App() {
                   { id: "lead_report", label: "Lead Interest & Calling", icon: Flame },
                   { id: "quick_replies", label: "Quick Replies", icon: Sparkles },
                   { id: "chat_analytics", label: "Chat Analytics", icon: BarChart3 },
-                  { id: "product_analysis", label: "Product Analysis", icon: ShoppingBag }
+                  { id: "product_analysis", label: "Product Analysis", icon: ShoppingBag },
+                  { id: "customer_waiting", label: "Customer Waiting For", icon: Clock }
                 ]
               },
               {
@@ -2639,7 +2641,7 @@ export default function App() {
                 const isShopify = item.dropdownType === "shopify";
                 const isGroupActive = isShopify
                   ? (activeTab === "products" || activeTab === "products_listing")
-                  : (activeTab === "chat" || activeTab === "lead_report" || activeTab === "chat_analytics" || activeTab === "product_analysis" || activeTab === "quick_replies");
+                  : (activeTab === "chat" || activeTab === "lead_report" || activeTab === "chat_analytics" || activeTab === "product_analysis" || activeTab === "customer_waiting" || activeTab === "quick_replies");
                 const isDropdownOpen = isShopify ? shopifyNavDropdownOpen : chatNavDropdownOpen;
                 const toggleDropdown = () => {
                   if (isShopify) {
@@ -2882,6 +2884,8 @@ export default function App() {
                     ? "Live Chat / Inbox Analytics"
                     : activeTab === "product_analysis"
                     ? "Product Demand & Missing Stock Analysis"
+                    : activeTab === "customer_waiting"
+                    ? "Customers Waiting For Restock"
                     : activeTab === "analytics"
                     ? "Delivery & Engagement Analytics"
                     : activeTab === "performance"
@@ -3331,6 +3335,15 @@ export default function App() {
           {activeTab === "product_analysis" && (
             <ProductAnalysisPage
               token={token}
+              onOpenChat={(phone) => {
+                handleSelectConversation(phone);
+                handleTabChange("chat");
+              }}
+            />
+          )}
+
+          {activeTab === "customer_waiting" && (
+            <CustomerWaitingPage
               onOpenChat={(phone) => {
                 handleSelectConversation(phone);
                 handleTabChange("chat");

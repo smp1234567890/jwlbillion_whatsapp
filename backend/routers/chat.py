@@ -1383,6 +1383,138 @@ def get_product_analysis(
     }
 
 
+@router.get("/waiting-for")
+def get_customers_waiting_for(
+    days: int = 60,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    """
+    Lists all customers waiting for an out-of-stock/restock item:
+    combines Contact.custom_attributes['waiting_for'] with a scan of recent restock conversations.
+    """
+    from datetime import datetime, timedelta
+    import re
+    from services.shopify_service import fetch_shopify_products
+
+    try:
+        prods = fetch_shopify_products(limit=250).get("products", [])
+    except Exception:
+        prods = []
+    prod_titles = [p.get("title") for p in prods if p.get("title")]
+
+    def _match_product_title(text: str) -> str:
+        t_low = (text or "").lower()
+        for title in sorted(prod_titles, key=len, reverse=True):
+            if title.lower() in t_low:
+                return title
+        return ""
+
+    results = []
+    seen = set()  # (phone, item_lower)
+    resolved_by_phone = {}
+
+    contacts = db.query(models.Contact).all()
+    contacts_map = {c.phone: c for c in contacts}
+    for c in contacts:
+        attrs = c.custom_attributes if isinstance(c.custom_attributes, dict) else {}
+        resolved_set = {str(x).strip().lower() for x in (attrs.get("waiting_for_resolved") or [])}
+        resolved_by_phone[c.phone] = resolved_set
+        for entry in (attrs.get("waiting_for") or []):
+            if not isinstance(entry, dict):
+                continue
+            item_name = (entry.get("item") or "").strip()
+            if not item_name or item_name.lower() in resolved_set:
+                continue
+            key = (c.phone, item_name.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            results.append({
+                "phone": c.phone,
+                "name": c.name or "Customer",
+                "item": item_name,
+                "requested_at": entry.get("requested_at"),
+                "source": "saved"
+            })
+
+    # Scan recent chat messages for restock/out-of-stock requests not yet in saved list
+    cutoff = datetime.utcnow() - timedelta(days=max(1, min(days, 180)))
+    msgs = (
+        db.query(models.ChatMessage)
+        .filter(models.ChatMessage.created_at >= cutoff)
+        .order_by(models.ChatMessage.created_at.asc())
+        .all()
+    )
+    by_phone = {}
+    for m in msgs:
+        by_phone.setdefault(m.customer_phone, []).append(m)
+
+    oos_pattern = re.compile(
+        r"\b(?:out\s*of\s*stock|restock(?:ed)?|stocked\s*again|when\s+will\s+it\s+be\s+stocked|kab\s+aayega|stock\s+mein\s+kab)\b",
+        re.I
+    )
+
+    for phone, p_msgs in by_phone.items():
+        cust_oos_msgs = [m for m in p_msgs if m.sender_type == "CUSTOMER" and oos_pattern.search(m.text or "")]
+        if not cust_oos_msgs:
+            continue
+        convo_text = " ".join((m.text or "") for m in p_msgs[-10:])
+        matched_item = _match_product_title(convo_text)
+        if not matched_item:
+            # Fallback to the customer's message mentioning out of stock
+            matched_item = (cust_oos_msgs[-1].text or "").strip()[:100]
+        resolved_set = resolved_by_phone.get(phone, set())
+        if matched_item.lower() in resolved_set:
+            continue
+        key = (phone, matched_item.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        c_row = contacts_map.get(phone)
+        results.append({
+            "phone": phone,
+            "name": (c_row.name if c_row else None) or "Customer",
+            "item": matched_item,
+            "requested_at": cust_oos_msgs[-1].created_at.isoformat() if cust_oos_msgs[-1].created_at else None,
+            "source": "chat_scan"
+        })
+
+    results.sort(key=lambda x: x.get("requested_at") or "", reverse=True)
+    return {"status": "success", "items": results}
+
+
+@router.post("/waiting-for/resolve")
+def resolve_customer_waiting_for(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    """Marks a customer's waiting-for-restock item as notified/resolved."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    phone = (payload.get("phone") or "").strip()
+    item = (payload.get("item") or "").strip()
+    if not phone or not item:
+        raise HTTPException(status_code=400, detail="phone and item are required")
+
+    contact = db.query(models.Contact).filter(models.Contact.phone == phone).first()
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+
+    attrs = dict(contact.custom_attributes or {}) if isinstance(contact.custom_attributes, dict) else {}
+    waiting_list = [e for e in (attrs.get("waiting_for") or []) if isinstance(e, dict) and (e.get("item") or "").strip().lower() != item.lower()]
+    resolved_list = list(attrs.get("waiting_for_resolved") or [])
+    if item.lower() not in [str(x).strip().lower() for x in resolved_list]:
+        resolved_list.append(item.lower())
+    attrs["waiting_for"] = waiting_list
+    attrs["waiting_for_resolved"] = resolved_list[-50:]
+    contact.custom_attributes = attrs
+    flag_modified(contact, "custom_attributes")
+    db.commit()
+    return {"status": "success"}
+
+
 
 
 

@@ -1444,6 +1444,37 @@ def generate_qwen_reply(
         rec_products = gemini_match.get("products") or []
         first_p = gemini_match.get("product") or (rec_products[0] if rec_products else None)
         first_img = gemini_match.get("image_url") or (_clean_product_photo(first_p) if first_p else None)
+
+        # Auto-record out-of-stock / restock waiting items onto Contact.custom_attributes['waiting_for']
+        if contact_row and db and (is_restock_or_oos or any(p.get("available") is False for p in rec_products) or re.search(r"\b(?:restock|notify|back\s*in\s*stock|out\s*of\s*stock)\b", clean_reply, re.I)):
+            try:
+                from sqlalchemy.orm.attributes import flag_modified
+                oos_prods = [p for p in rec_products if p.get("available") is False]
+                item_title = oos_prods[0].get("title") if oos_prods else ""
+                if not item_title:
+                    all_prods = fetch_shopify_products(limit=250).get("products", [])
+                    q_and_r = f"{customer_query} {clean_reply}".lower()
+                    for sp in sorted(all_prods, key=lambda x: len(x.get("title") or ""), reverse=True):
+                        t = sp.get("title") or ""
+                        if t and t.lower() in q_and_r:
+                            item_title = t
+                            break
+                if not item_title:
+                    item_title = (customer_query or "").strip()[:100]
+                if item_title:
+                    attrs = dict(contact_row.custom_attributes or {}) if isinstance(contact_row.custom_attributes, dict) else {}
+                    w_list = [e for e in (attrs.get("waiting_for") or []) if isinstance(e, dict)]
+                    if not any((e.get("item") or "").strip().lower() == item_title.lower() for e in w_list):
+                        w_list.append({"item": item_title, "requested_at": datetime.utcnow().isoformat()})
+                        attrs["waiting_for"] = w_list[-20:]
+                        # Clear from resolved if customer asked again
+                        attrs["waiting_for_resolved"] = [x for x in (attrs.get("waiting_for_resolved") or []) if str(x).strip().lower() != item_title.lower()]
+                        contact_row.custom_attributes = attrs
+                        flag_modified(contact_row, "custom_attributes")
+                        db.commit()
+            except Exception as wf_err:
+                logger.debug(f"[AI Service] Could not save waiting_for item: {wf_err}")
+
         return {
             "status": "success",
             "reply": clean_reply,
