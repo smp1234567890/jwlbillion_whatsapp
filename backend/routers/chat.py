@@ -1459,8 +1459,11 @@ def get_customers_waiting_for(
         cust_oos_msgs = [m for m in p_msgs if m.sender_type == "CUSTOMER" and oos_pattern.search(m.text or "")]
         if not cust_oos_msgs:
             continue
-        convo_text = " ".join((m.text or "") for m in p_msgs[-10:])
-        matched_item = _match_product_title(convo_text)
+        cust_convo_text = " ".join((m.text or "") for m in p_msgs if m.sender_type == "CUSTOMER")
+        matched_item = _match_product_title(cust_convo_text)
+        if not matched_item:
+            convo_text = " ".join((m.text or "") for m in p_msgs[-10:])
+            matched_item = _match_product_title(convo_text)
         if not matched_item:
             # Fallback to the customer's message mentioning out of stock
             matched_item = (cust_oos_msgs[-1].text or "").strip()[:100]
