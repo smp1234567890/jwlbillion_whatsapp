@@ -1353,7 +1353,12 @@ def generate_qwen_reply(
         combined_convo_for_gender
     ))
 
-    if is_asking_dual_cat and not has_gender_context:
+    is_restock_or_oos = bool(re.search(
+        r"\b(?:out\s*of\s*stock|restock|stocked\s*again|stock\s*mein\s*kab|kab\s*aayega|available\s*kab)\b",
+        q_clean, re.I
+    ))
+
+    if is_asking_dual_cat and not has_gender_context and not is_restock_or_oos:
         # Detect language preference for natural qualification
         if re.search(r"[\u0A80-\u0AFF]", customer_query) or re.search(r"\b(?:kem\s*cho|tamne|tamare|joye)\b", customer_query, re.I):
             gender_ask = "ચોક્કસ જી! તમે જેન્ટ્સ માટે જોઈ રહ્યા છો કે લેડીઝ માટે? જેથી હું તમને એકદમ પરફેક્ટ ડિઝાઇન્સ બતાવી શકું."
