@@ -800,6 +800,8 @@ def _call_gemini_semantic_match(
             }
             if p.get("compare_at_price"):
                 item["mrp"] = p.get("compare_at_price")
+            if p.get("available") is False:
+                item["oos"] = True
             if visual_cache.get(pid):
                 item["vis"] = visual_cache[pid]
             catalog_summary.append(item)
@@ -856,7 +858,11 @@ def _call_gemini_semantic_match(
             "     * NEVER claim small studs give a 'jhala look' or 'jhala jaisi shine'.\n"
             "9. Voice & Tone:\n"
             "   - Warm, respectful, confident personal female stylist voice ('karti hoon', 'dikhati hoon', 'samajh sakti hoon').\n"
-            "   - Never use a personal name like Riya or Maya.\n\n"
+            "   - Never use a personal name like Riya or Maya.\n"
+            "10. Out-of-Stock & Restock Inquiries:\n"
+            "   - If a customer asks about an out-of-stock item or restock timing ('out of stock', 'restock', 'when will it be stocked', 'kab aayega', or item has 'oos': true):\n"
+            "     * Honestly state we do not have a confirmed restock date yet (as each batch takes a little time to craft), and offer to notify them right here once it is back.\n"
+            "     * Pick 1 or 2 closest IN-STOCK alternatives (where 'oos' is not true) in the same finish/category into matched_product_ids so their photos & links are sent.\n\n"
             "OUTPUT FORMAT: Return a valid compact JSON object only with strictly escaped characters:\n"
             "{\n"
             '  "understood_intent": "Brief explanation of what the customer is asking for",\n'
