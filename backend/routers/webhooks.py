@@ -1058,6 +1058,78 @@ def _run_bot_reply_in_background(
         bg_db.close()
 
 
+def _safe_normalize_phone(raw_phone: str) -> str:
+    """Normalize a WhatsApp phone string to E.164, falling back to '+' prefix."""
+    try:
+        return normalize_phone(raw_phone)
+    except ValueError:
+        return "+" + str(raw_phone or "").strip("+")
+
+
+def _resolve_whatsapp_channel(value: dict, phone_for_match: str = "") -> str:
+    """Resolve whether a Meta webhook payload belongs to the 'support' or 'general' channel."""
+    metadata_info = value.get("metadata", {}) or {}
+    metadata_phone = metadata_info.get("display_phone_number", "")
+    metadata_phone_id = str(metadata_info.get("phone_number_id", ""))
+    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
+    support_id = str(config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID or "1537463196107195")
+
+    is_support = (
+        (metadata_phone and _safe_normalize_phone(metadata_phone) == support_phone_clean) or
+        (metadata_phone_id and metadata_phone_id == support_id) or
+        (phone_for_match and phone_for_match == support_phone_clean)
+    )
+    return "support" if is_support else "general"
+
+
+def _parse_meta_timestamp(ts_val) -> datetime:
+    """Parse Meta Unix timestamp into UTC datetime."""
+    try:
+        if ts_val is not None:
+            return datetime.utcfromtimestamp(int(ts_val))
+    except (ValueError, TypeError, OSError):
+        pass
+    return datetime.utcnow()
+
+
+def _extract_coexistence_message(msg: dict, download_media: bool = True) -> tuple:
+    """Extract (msg_type, body, media_url, filename) from a Coexistence echo/history message."""
+    msg_type = msg.get("type", "text")
+    raw_body = ""
+    media_url = None
+    filename = None
+
+    if msg_type == "text":
+        raw_body = msg.get("text", {}).get("body", "").strip()
+    elif msg_type == "button":
+        btn_text = msg.get("button", {}).get("text", "")
+        raw_body = f"Selected: {btn_text}" if btn_text else "Selected a button option"
+    elif msg_type == "interactive":
+        interactive = msg.get("interactive", {})
+        btn_reply = interactive.get("button_reply", {})
+        list_reply = interactive.get("list_reply", {})
+        title = btn_reply.get("title") or list_reply.get("title")
+        raw_body = f"Selected: {title}" if title else (interactive.get("body", {}).get("text") or "Interactive message")
+    elif msg_type in ["image", "document", "video", "audio", "voice", "sticker"]:
+        media_payload = msg.get(msg_type, {}) or {}
+        media_id = media_payload.get("id")
+        caption = media_payload.get("caption") or ""
+        filename = media_payload.get("filename") or (f"{msg_type}_{media_id}" if media_id else None)
+        raw_body = caption or (f"[{msg_type.upper()}]" if msg_type != "sticker" else "[STICKER]")
+        if msg_type == "voice":
+            msg_type = "audio"
+        if download_media and media_id:
+            dl_info = download_meta_media(media_id)
+            if dl_info:
+                media_url = dl_info.get("relative_url")
+                if "filename" in dl_info and not media_payload.get("filename"):
+                    filename = dl_info["filename"]
+    else:
+        raw_body = f"[{msg_type.upper()}]"
+
+    return msg_type, raw_body, media_url, filename
+
+
 @router.post("/whatsapp")
 async def receive_inbound_whatsapp_message(
     request: Request,
@@ -1270,6 +1342,190 @@ async def receive_inbound_whatsapp_message(
                         })
                     except Exception as b_err:
                         logger.warning(f"Failed to broadcast call event: {b_err}")
+
+            # 0b. Process WhatsApp Business Coexistence: SMB Message Echoes (messages sent from Business mobile app)
+            if field == "smb_message_echoes" or "message_echoes" in value:
+                echoes = value.get("message_echoes", [])
+                msg_channel = _resolve_whatsapp_channel(value)
+                for echo in echoes:
+                    meta_id = echo.get("id")
+                    if not meta_id:
+                        continue
+                    echo_event_id = f"meta_echo:{meta_id}"
+                    if db.query(models.InboundWebhookEvent).filter(
+                        models.InboundWebhookEvent.provider == "meta",
+                        models.InboundWebhookEvent.provider_event_id == echo_event_id
+                    ).first():
+                        continue
+                    if db.query(models.ChatMessage).filter(
+                        models.ChatMessage.meta_message_id == meta_id
+                    ).first():
+                        continue
+
+                    raw_to = echo.get("to", "")
+                    if not raw_to:
+                        continue
+                    customer_phone = _safe_normalize_phone(raw_to)
+                    msg_type, echo_body, echo_media_url, echo_filename = _extract_coexistence_message(echo, download_media=True)
+                    created_at = _parse_meta_timestamp(echo.get("timestamp"))
+
+                    db.add(models.InboundWebhookEvent(
+                        provider="meta",
+                        provider_event_id=echo_event_id,
+                        event_type="smb_message_echo",
+                        payload_hash=payload_hash,
+                        correlation_id=correlation_id,
+                        processed_at=datetime.utcnow()
+                    ))
+                    echo_chat_msg = models.ChatMessage(
+                        customer_phone=customer_phone,
+                        sender_type="AGENT",
+                        message_type=msg_type,
+                        text=echo_body,
+                        media_url=echo_media_url,
+                        filename=echo_filename,
+                        meta_message_id=meta_id,
+                        channel=msg_channel,
+                        status="SENT",
+                        is_read=True,
+                        created_at=created_at
+                    )
+                    db.add(echo_chat_msg)
+                    if not db.query(models.Contact).filter(models.Contact.phone == customer_phone).first():
+                        db.add(models.Contact(
+                            phone=customer_phone,
+                            name=customer_phone,
+                            total_orders=0,
+                            tags="Coexistence Sync",
+                            city="WhatsApp"
+                        ))
+                    try:
+                        db.commit()
+                        processed_messages_count += 1
+                        try:
+                            from services.chat_broadcaster import chat_broadcaster
+                            chat_broadcaster.publish_sync("new_message", {
+                                "id": echo_chat_msg.id,
+                                "customer_phone": customer_phone,
+                                "sender_type": "AGENT",
+                                "message_type": msg_type,
+                                "text": echo_body,
+                                "media_url": echo_media_url,
+                                "channel": msg_channel,
+                                "status": "SENT",
+                                "is_read": True,
+                                "created_at": created_at.isoformat()
+                            })
+                        except Exception as sse_err:
+                            logger.debug(f"SSE echo broadcast skipped: {sse_err}")
+                    except IntegrityError:
+                        db.rollback()
+                        logger.info(f"Duplicate Coexistence echo skipped: {meta_id}")
+
+            # 0c. Process WhatsApp Business Coexistence: History Sync
+            if field == "history" or "history" in value:
+                history_batches = value.get("history", [])
+                msg_channel = _resolve_whatsapp_channel(value)
+                metadata_phone = (value.get("metadata", {}) or {}).get("display_phone_number", "")
+                business_phone = _safe_normalize_phone(metadata_phone) if metadata_phone else ""
+
+                for batch in history_batches:
+                    threads = batch.get("threads", [])
+                    for thread in threads:
+                        thread_id = thread.get("id", "")
+                        thread_phone = _safe_normalize_phone(thread_id) if thread_id else ""
+                        for h_msg in thread.get("messages", []):
+                            meta_id = h_msg.get("id")
+                            if not meta_id:
+                                continue
+                            hist_event_id = f"meta_history:{meta_id}"
+                            if db.query(models.InboundWebhookEvent).filter(
+                                models.InboundWebhookEvent.provider == "meta",
+                                models.InboundWebhookEvent.provider_event_id == hist_event_id
+                            ).first():
+                                continue
+                            if db.query(models.ChatMessage).filter(
+                                models.ChatMessage.meta_message_id == meta_id
+                            ).first():
+                                continue
+
+                            raw_from = h_msg.get("from", "")
+                            raw_to = h_msg.get("to", "")
+                            from_phone = _safe_normalize_phone(raw_from) if raw_from else ""
+                            to_phone = _safe_normalize_phone(raw_to) if raw_to else ""
+                            is_outbound = bool(business_phone and from_phone == business_phone) or (thread_phone and to_phone == thread_phone)
+                            customer_phone = thread_phone or (to_phone if is_outbound else from_phone)
+                            if not customer_phone:
+                                continue
+
+                            msg_type, hist_body, _, hist_filename = _extract_coexistence_message(h_msg, download_media=False)
+                            created_at = _parse_meta_timestamp(h_msg.get("timestamp"))
+                            hist_status = (h_msg.get("history_context", {}) or {}).get("status", "").upper() or ("SENT" if is_outbound else "RECEIVED")
+
+                            db.add(models.InboundWebhookEvent(
+                                provider="meta",
+                                provider_event_id=hist_event_id,
+                                event_type="coexistence_history",
+                                payload_hash=payload_hash,
+                                correlation_id=correlation_id,
+                                processed_at=datetime.utcnow()
+                            ))
+                            db.add(models.ChatMessage(
+                                customer_phone=customer_phone,
+                                sender_type="AGENT" if is_outbound else "CUSTOMER",
+                                message_type=msg_type,
+                                text=hist_body,
+                                filename=hist_filename,
+                                meta_message_id=meta_id,
+                                channel=msg_channel,
+                                status=hist_status,
+                                is_read=True,
+                                created_at=created_at
+                            ))
+                            if not db.query(models.Contact).filter(models.Contact.phone == customer_phone).first():
+                                db.add(models.Contact(
+                                    phone=customer_phone,
+                                    name=customer_phone,
+                                    total_orders=0,
+                                    tags="Coexistence History",
+                                    city="WhatsApp"
+                                ))
+                            try:
+                                db.commit()
+                                processed_messages_count += 1
+                            except IntegrityError:
+                                db.rollback()
+
+            # 0d. Process WhatsApp Business Coexistence: App State Sync (Contacts)
+            if field == "smb_app_state_sync" or "state_sync" in value:
+                sync_items = value.get("state_sync", [])
+                for item in sync_items:
+                    if item.get("type") != "contact":
+                        continue
+                    action = (item.get("action") or "").lower()
+                    contact_data = item.get("contact", {}) or {}
+                    raw_phone = contact_data.get("phone_number", "")
+                    if not raw_phone:
+                        continue
+                    c_phone = _safe_normalize_phone(raw_phone)
+                    c_name = (contact_data.get("full_name") or contact_data.get("first_name") or "").strip()
+                    if action in ["add", "edit"]:
+                        existing_c = db.query(models.Contact).filter(models.Contact.phone == c_phone).first()
+                        if existing_c:
+                            if c_name and (not existing_c.name or existing_c.name == c_phone or existing_c.name == "New WhatsApp Lead"):
+                                existing_c.name = c_name
+                        else:
+                            db.add(models.Contact(
+                                phone=c_phone,
+                                name=c_name or c_phone,
+                                total_orders=0,
+                                tags="Coexistence Sync",
+                                city="WhatsApp"
+                            ))
+                        try:
+                            db.commit()
+                        except IntegrityError:
+                            db.rollback()
 
             # 1. Process Status Updates (DELIVERED, READ, FAILED, SENT)
             statuses = value.get("statuses", [])

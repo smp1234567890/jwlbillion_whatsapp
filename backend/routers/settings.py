@@ -329,3 +329,151 @@ async def save_quick_replies(
     return {"status": "success", "quick_replies": payload}
 
 
+class EmbeddedSignupPayload(BaseModel):
+    code: Optional[str] = None
+    waba_id: Optional[str] = None
+    phone_number_id: Optional[str] = None
+
+
+def _get_setting_value(db: Session, key: str, default: str = "") -> str:
+    row = db.query(models.SystemSetting).filter(models.SystemSetting.key == key).first()
+    return row.value if row and row.value is not None else default
+
+
+def _upsert_setting_value(db: Session, key: str, value: str) -> None:
+    row = db.query(models.SystemSetting).filter(models.SystemSetting.key == key).first()
+    if not row:
+        db.add(models.SystemSetting(key=key, value=value))
+    else:
+        row.value = value
+        row.updated_at = datetime.utcnow()
+
+
+@router.get("/api/settings/whatsapp/coexistence")
+def get_whatsapp_coexistence_status(
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Return Meta Embedded Signup & Coexistence configuration and connection state."""
+    waba_id = _get_setting_value(db, "coexistence_waba_id")
+    phone_number_id = _get_setting_value(db, "coexistence_phone_number_id")
+    display_phone = _get_setting_value(db, "coexistence_display_phone")
+    connected_at = _get_setting_value(db, "coexistence_connected_at")
+    subscribed = _get_setting_value(db, "coexistence_subscribed", "false").lower() == "true"
+
+    return {
+        "meta_app_id": config.META_APP_ID,
+        "config_id": config.META_EMBEDDED_SIGNUP_CONFIG_ID,
+        "graph_version": config.META_GRAPH_VERSION,
+        "connected": bool(waba_id or phone_number_id),
+        "waba_id": waba_id or None,
+        "phone_number_id": phone_number_id or None,
+        "display_phone_number": display_phone or None,
+        "subscribed": subscribed,
+        "connected_at": connected_at or None,
+        "support_phone": config.SUPPORT_WHATSAPP_PHONE,
+        "support_phone_number_id": config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID,
+        "support_waba_id": config.SUPPORT_WHATSAPP_BUSINESS_ACCOUNT_ID,
+    }
+
+
+@router.post("/api/settings/whatsapp/embedded-signup")
+def complete_whatsapp_embedded_signup(
+    payload: EmbeddedSignupPayload,
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
+    db: Session = Depends(get_db)
+):
+    """
+    Completes Meta Embedded Signup (Coexistence):
+    1. Exchanges OAuth code for an access token and stores it encrypted.
+    2. Subscribes the app to the onboarded WABA for webhook delivery.
+    3. Persists non-secret WABA / Phone Number metadata in SystemSetting.
+    """
+    if not payload.code and not payload.waba_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either authorization code or waba_id is required."
+        )
+
+    access_token = None
+    base_url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}"
+
+    if payload.code:
+        if not config.META_APP_ID or not config.META_APP_SECRET:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="META_APP_ID and META_APP_SECRET must be configured on the server."
+            )
+        token_resp = httpx.get(
+            f"{base_url}/oauth/access_token",
+            params={
+                "client_id": config.META_APP_ID,
+                "client_secret": config.META_APP_SECRET,
+                "code": payload.code,
+            },
+            timeout=15.0,
+        )
+        if token_resp.status_code != 200:
+            logger.error(f"[Embedded Signup] Token exchange failed: {token_resp.status_code}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Meta token exchange failed: {token_resp.text}"
+            )
+        token_data = token_resp.json()
+        access_token = token_data.get("access_token")
+        if not access_token:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Meta did not return an access_token."
+            )
+        from services.secret_store import store_secret
+        store_secret(db, "meta_coexistence_access_token", access_token, purpose="meta_coexistence")
+
+    effective_token = access_token or config.SUPPORT_WHATSAPP_API_TOKEN or config.WHATSAPP_API_TOKEN
+    subscribed = False
+    display_phone = ""
+
+    if payload.waba_id and effective_token:
+        sub_resp = httpx.post(
+            f"{base_url}/{payload.waba_id}/subscribed_apps",
+            headers={"Authorization": f"Bearer {effective_token}"},
+            timeout=15.0,
+        )
+        if sub_resp.status_code == 200 and sub_resp.json().get("success"):
+            subscribed = True
+        else:
+            logger.warning(f"[Embedded Signup] subscribed_apps returned {sub_resp.status_code}: {sub_resp.text}")
+
+    if payload.phone_number_id and effective_token:
+        try:
+            phone_resp = httpx.get(
+                f"{base_url}/{payload.phone_number_id}",
+                params={"fields": "display_phone_number,verified_name"},
+                headers={"Authorization": f"Bearer {effective_token}"},
+                timeout=10.0,
+            )
+            if phone_resp.status_code == 200:
+                display_phone = phone_resp.json().get("display_phone_number", "")
+        except Exception as phone_err:
+            logger.warning(f"[Embedded Signup] Phone lookup failed: {phone_err}")
+
+    if payload.waba_id:
+        _upsert_setting_value(db, "coexistence_waba_id", payload.waba_id)
+    if payload.phone_number_id:
+        _upsert_setting_value(db, "coexistence_phone_number_id", payload.phone_number_id)
+    if display_phone:
+        _upsert_setting_value(db, "coexistence_display_phone", display_phone)
+    _upsert_setting_value(db, "coexistence_subscribed", "true" if subscribed else "false")
+    _upsert_setting_value(db, "coexistence_connected_at", datetime.utcnow().isoformat())
+    db.commit()
+
+    return {
+        "status": "connected",
+        "waba_id": payload.waba_id,
+        "phone_number_id": payload.phone_number_id,
+        "display_phone_number": display_phone or None,
+        "subscribed": subscribed,
+    }
+
+
+

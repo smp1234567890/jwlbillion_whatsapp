@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Settings,
   ShieldCheck,
@@ -48,6 +48,141 @@ export default function SettingsPage({
   const [quietHoursLocal, setQuietHoursLocal] = useState(null);
   const [togglingAiAutoreply, setTogglingAiAutoreply] = useState(false);
   const [aiAutoreplyLocal, setAiAutoreplyLocal] = useState(null);
+  const [coexistenceInfo, setCoexistenceInfo] = useState(null);
+  const [connectingCoexistence, setConnectingCoexistence] = useState(false);
+  const [coexistenceMessage, setCoexistenceMessage] = useState(null);
+  const signupSessionRef = useRef({ waba_id: null, phone_number_id: null });
+
+  useEffect(() => {
+    let mounted = true;
+    axios.get("/api/settings/whatsapp/coexistence")
+      .then((res) => {
+        if (mounted) setCoexistenceInfo(res.data);
+      })
+      .catch((err) => {
+        console.debug("Failed to load coexistence status:", err);
+      });
+
+    const handleMetaMessage = (event) => {
+      if (event.origin !== "https://www.facebook.com" && event.origin !== "https://web.facebook.com") {
+        return;
+      }
+      try {
+        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data?.type === "WA_EMBEDDED_SIGNUP" && data?.event === "FINISH") {
+          signupSessionRef.current = {
+            waba_id: data.data?.waba_id || null,
+            phone_number_id: data.data?.phone_number_id || null
+          };
+        }
+      } catch {
+        // Ignore non-JSON postMessage events from other scripts
+      }
+    };
+    window.addEventListener("message", handleMetaMessage);
+    return () => {
+      mounted = false;
+      window.removeEventListener("message", handleMetaMessage);
+    };
+  }, []);
+
+  const loadFacebookSdk = (appId, graphVersion) => {
+    return new Promise((resolve, reject) => {
+      if (window.FB) {
+        window.FB.init({
+          appId,
+          autoLogAppEvents: true,
+          xfbml: true,
+          version: graphVersion || "v22.0"
+        });
+        return resolve(window.FB);
+      }
+      window.fbAsyncInit = function () {
+        window.FB.init({
+          appId,
+          autoLogAppEvents: true,
+          xfbml: true,
+          version: graphVersion || "v22.0"
+        });
+        resolve(window.FB);
+      };
+      const script = document.createElement("script");
+      script.src = "https://connect.facebook.net/en_US/sdk.js";
+      script.async = true;
+      script.defer = true;
+      script.onerror = () => reject(new Error("Failed to load Facebook JS SDK"));
+      document.body.appendChild(script);
+    });
+  };
+
+  const handleConnectCoexistence = async () => {
+    const appId = coexistenceInfo?.meta_app_id || "1128037383522327";
+    const configId = coexistenceInfo?.config_id || "1205730618781682";
+    const graphVersion = coexistenceInfo?.graph_version || "v22.0";
+
+    setConnectingCoexistence(true);
+    setCoexistenceMessage(null);
+    signupSessionRef.current = { waba_id: null, phone_number_id: null };
+
+    try {
+      const FB = await loadFacebookSdk(appId, graphVersion);
+      FB.login(
+        (response) => {
+          const code = response?.authResponse?.code;
+          const { waba_id, phone_number_id } = signupSessionRef.current;
+          if (!code && !waba_id) {
+            setConnectingCoexistence(false);
+            setCoexistenceMessage({
+              type: "error",
+              text: "Embedded Signup was cancelled or did not return an authorization code."
+            });
+            return;
+          }
+          axios.post("/api/settings/whatsapp/embedded-signup", {
+            code: code || null,
+            waba_id,
+            phone_number_id
+          })
+            .then((res) => {
+              setCoexistenceInfo((prev) => ({
+                ...prev,
+                connected: true,
+                waba_id: res.data?.waba_id || prev?.waba_id,
+                phone_number_id: res.data?.phone_number_id || prev?.phone_number_id,
+                display_phone_number: res.data?.display_phone_number || prev?.display_phone_number,
+                subscribed: res.data?.subscribed
+              }));
+              setCoexistenceMessage({
+                type: "success",
+                text: `WhatsApp Business App connected${res.data?.display_phone_number ? ` (${res.data.display_phone_number})` : ""}.`
+              });
+            })
+            .catch((err) => {
+              setCoexistenceMessage({
+                type: "error",
+                text: err.response?.data?.detail || err.message || "Failed to complete Coexistence onboarding."
+              });
+            })
+            .finally(() => {
+              setConnectingCoexistence(false);
+            });
+        },
+        {
+          config_id: configId,
+          response_type: "code",
+          override_default_response_type: true,
+          extras: {
+            setup: {},
+            featureType: "whatsapp_business_app_onboarding",
+            sessionInfoVersion: "3"
+          }
+        }
+      );
+    } catch (err) {
+      setConnectingCoexistence(false);
+      setCoexistenceMessage({ type: "error", text: err.message });
+    }
+  };
 
   const isQuietHoursActive = quietHoursLocal !== null ? quietHoursLocal : Boolean(systemSettings?.quiet_hours_enabled);
   const isAiAutoreplyActive = aiAutoreplyLocal !== null ? aiAutoreplyLocal : (systemSettings?.ai_autoreply_enabled !== false);
@@ -110,6 +245,62 @@ export default function SettingsPage({
                 </div>
 
                 <div className="space-y-5 text-sm">
+                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
+                            coexistenceInfo?.connected
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}>
+                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={connectingCoexistence}
+                        onClick={handleConnectCoexistence}
+                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Config ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Coexistence WABA ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Phone / ID</span>
+                        <span className="font-mono font-semibold text-gray-800">
+                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {coexistenceMessage && (
+                      <div className={`text-xs px-3 py-2 rounded-lg border ${
+                        coexistenceMessage.type === "success"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-red-50 text-red-800 border-red-200"
+                      }`}>
+                        {coexistenceMessage.text}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
                     <div>
                       <h4 className="font-bold text-gray-900">Daily Outbound Message Limit (Spending Guardrail)</h4>
@@ -123,6 +314,62 @@ export default function SettingsPage({
                         Fixed
                       </span>
                     </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
+                            coexistenceInfo?.connected
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}>
+                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={connectingCoexistence}
+                        onClick={handleConnectCoexistence}
+                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Config ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Coexistence WABA ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Phone / ID</span>
+                        <span className="font-mono font-semibold text-gray-800">
+                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {coexistenceMessage && (
+                      <div className={`text-xs px-3 py-2 rounded-lg border ${
+                        coexistenceMessage.type === "success"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-red-50 text-red-800 border-red-200"
+                      }`}>
+                        {coexistenceMessage.text}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
@@ -163,6 +410,62 @@ export default function SettingsPage({
                     </div>
                   </div>
 
+                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
+                            coexistenceInfo?.connected
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}>
+                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={connectingCoexistence}
+                        onClick={handleConnectCoexistence}
+                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Config ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Coexistence WABA ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Phone / ID</span>
+                        <span className="font-mono font-semibold text-gray-800">
+                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {coexistenceMessage && (
+                      <div className={`text-xs px-3 py-2 rounded-lg border ${
+                        coexistenceMessage.type === "success"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-red-50 text-red-800 border-red-200"
+                      }`}>
+                        {coexistenceMessage.text}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
                     <div>
                       <div className="flex items-center gap-2">
@@ -201,6 +504,62 @@ export default function SettingsPage({
                     </div>
                   </div>
 
+
+                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
+                            coexistenceInfo?.connected
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}>
+                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={connectingCoexistence}
+                        onClick={handleConnectCoexistence}
+                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Config ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Coexistence WABA ID</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
+                      </div>
+                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
+                        <span className="text-gray-400 block">Phone / ID</span>
+                        <span className="font-mono font-semibold text-gray-800">
+                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {coexistenceMessage && (
+                      <div className={`text-xs px-3 py-2 rounded-lg border ${
+                        coexistenceMessage.type === "success"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-red-50 text-red-800 border-red-200"
+                      }`}>
+                        {coexistenceMessage.text}
+                      </div>
+                    )}
+                  </div>
 
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
                     <div>
