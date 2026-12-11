@@ -69,7 +69,7 @@ export default function SettingsPage({
       }
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
-        if (data?.type === "WA_EMBEDDED_SIGNUP" && data?.event === "FINISH") {
+        if (data?.type === "WA_EMBEDDED_SIGNUP" && (data?.event === "FINISH" || data?.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" || data?.data?.waba_id)) {
           signupSessionRef.current = {
             waba_id: data.data?.waba_id || null,
             phone_number_id: data.data?.phone_number_id || null
@@ -245,62 +245,6 @@ export default function SettingsPage({
                 </div>
 
                 <div className="space-y-5 text-sm">
-                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
-                            coexistenceInfo?.connected
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-amber-50 text-amber-700 border-amber-200"
-                          }`}>
-                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={connectingCoexistence}
-                        onClick={handleConnectCoexistence}
-                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Config ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Coexistence WABA ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Phone / ID</span>
-                        <span className="font-mono font-semibold text-gray-800">
-                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {coexistenceMessage && (
-                      <div className={`text-xs px-3 py-2 rounded-lg border ${
-                        coexistenceMessage.type === "success"
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                          : "bg-red-50 text-red-800 border-red-200"
-                      }`}>
-                        {coexistenceMessage.text}
-                      </div>
-                    )}
-                  </div>
-
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
                     <div>
                       <h4 className="font-bold text-gray-900">Daily Outbound Message Limit (Spending Guardrail)</h4>
@@ -314,62 +258,6 @@ export default function SettingsPage({
                         Fixed
                       </span>
                     </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
-                            coexistenceInfo?.connected
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-amber-50 text-amber-700 border-amber-200"
-                          }`}>
-                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={connectingCoexistence}
-                        onClick={handleConnectCoexistence}
-                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Config ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Coexistence WABA ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Phone / ID</span>
-                        <span className="font-mono font-semibold text-gray-800">
-                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {coexistenceMessage && (
-                      <div className={`text-xs px-3 py-2 rounded-lg border ${
-                        coexistenceMessage.type === "success"
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                          : "bg-red-50 text-red-800 border-red-200"
-                      }`}>
-                        {coexistenceMessage.text}
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">
@@ -408,62 +296,6 @@ export default function SettingsPage({
                         />
                       </button>
                     </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-gray-900">WhatsApp Business Coexistence (Embedded Signup)</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase border ${
-                            coexistenceInfo?.connected
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-amber-50 text-amber-700 border-amber-200"
-                          }`}>
-                            {coexistenceInfo?.connected ? "Connected" : "Not Onboarded"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          Link an existing WhatsApp Business mobile app number via Meta Embedded Signup so mobile app replies &amp; CRM stay in sync.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={connectingCoexistence}
-                        onClick={handleConnectCoexistence}
-                        className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white transition-colors disabled:opacity-60 cursor-pointer"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        {connectingCoexistence ? "Connecting..." : (coexistenceInfo?.connected ? "Reconnect WhatsApp App" : "Connect WhatsApp Business App")}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Config ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "1205730618781682"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Coexistence WABA ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.waba_id || "—"}</span>
-                      </div>
-                      <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
-                        <span className="text-gray-400 block">Phone / ID</span>
-                        <span className="font-mono font-semibold text-gray-800">
-                          {coexistenceInfo?.display_phone_number || coexistenceInfo?.phone_number_id || "—"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {coexistenceMessage && (
-                      <div className={`text-xs px-3 py-2 rounded-lg border ${
-                        coexistenceMessage.type === "success"
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                          : "bg-red-50 text-red-800 border-red-200"
-                      }`}>
-                        {coexistenceMessage.text}
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 border border-gray-200">

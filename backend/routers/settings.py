@@ -365,7 +365,7 @@ def get_whatsapp_coexistence_status(
         "meta_app_id": config.META_APP_ID,
         "config_id": config.META_EMBEDDED_SIGNUP_CONFIG_ID,
         "graph_version": config.META_GRAPH_VERSION,
-        "connected": bool(waba_id or phone_number_id),
+        "connected": bool(waba_id or phone_number_id or connected_at),
         "waba_id": waba_id or None,
         "phone_number_id": phone_number_id or None,
         "display_phone_number": display_phone or None,
@@ -430,12 +430,36 @@ def complete_whatsapp_embedded_signup(
         store_secret(db, "meta_coexistence_access_token", access_token, purpose="meta_coexistence")
 
     effective_token = access_token or config.SUPPORT_WHATSAPP_API_TOKEN or config.WHATSAPP_API_TOKEN
+    resolved_waba_id = payload.waba_id
+    resolved_phone_id = payload.phone_number_id
     subscribed = False
     display_phone = ""
 
-    if payload.waba_id and effective_token:
+    # Fallback: if WA_EMBEDDED_SIGNUP postMessage didn't supply waba_id, inspect token granular_scopes
+    if not resolved_waba_id and access_token and config.META_APP_ID and config.META_APP_SECRET:
+        try:
+            dbg_resp = httpx.get(
+                f"{base_url}/debug_token",
+                params={
+                    "input_token": access_token,
+                    "access_token": f"{config.META_APP_ID}|{config.META_APP_SECRET}",
+                },
+                timeout=10.0,
+            )
+            if dbg_resp.status_code == 200:
+                scopes = dbg_resp.json().get("data", {}).get("granular_scopes", [])
+                for sc in scopes:
+                    if sc.get("scope") in ("whatsapp_business_management", "whatsapp_business_messaging"):
+                        t_ids = sc.get("target_ids") or []
+                        if t_ids:
+                            resolved_waba_id = str(t_ids[0])
+                            break
+        except Exception as dbg_err:
+            logger.warning(f"[Embedded Signup] debug_token lookup failed: {dbg_err}")
+
+    if resolved_waba_id and effective_token:
         sub_resp = httpx.post(
-            f"{base_url}/{payload.waba_id}/subscribed_apps",
+            f"{base_url}/{resolved_waba_id}/subscribed_apps",
             headers={"Authorization": f"Bearer {effective_token}"},
             timeout=15.0,
         )
@@ -444,10 +468,26 @@ def complete_whatsapp_embedded_signup(
         else:
             logger.warning(f"[Embedded Signup] subscribed_apps returned {sub_resp.status_code}: {sub_resp.text}")
 
-    if payload.phone_number_id and effective_token:
+        if not resolved_phone_id:
+            try:
+                nums_resp = httpx.get(
+                    f"{base_url}/{resolved_waba_id}/phone_numbers",
+                    params={"fields": "id,display_phone_number,verified_name"},
+                    headers={"Authorization": f"Bearer {effective_token}"},
+                    timeout=10.0,
+                )
+                if nums_resp.status_code == 200:
+                    nums = nums_resp.json().get("data", [])
+                    if nums:
+                        resolved_phone_id = str(nums[0].get("id") or "")
+                        display_phone = nums[0].get("display_phone_number", "")
+            except Exception as nums_err:
+                logger.warning(f"[Embedded Signup] WABA phone_numbers lookup failed: {nums_err}")
+
+    if resolved_phone_id and effective_token and not display_phone:
         try:
             phone_resp = httpx.get(
-                f"{base_url}/{payload.phone_number_id}",
+                f"{base_url}/{resolved_phone_id}",
                 params={"fields": "display_phone_number,verified_name"},
                 headers={"Authorization": f"Bearer {effective_token}"},
                 timeout=10.0,
@@ -457,10 +497,10 @@ def complete_whatsapp_embedded_signup(
         except Exception as phone_err:
             logger.warning(f"[Embedded Signup] Phone lookup failed: {phone_err}")
 
-    if payload.waba_id:
-        _upsert_setting_value(db, "coexistence_waba_id", payload.waba_id)
-    if payload.phone_number_id:
-        _upsert_setting_value(db, "coexistence_phone_number_id", payload.phone_number_id)
+    if resolved_waba_id:
+        _upsert_setting_value(db, "coexistence_waba_id", resolved_waba_id)
+    if resolved_phone_id:
+        _upsert_setting_value(db, "coexistence_phone_number_id", resolved_phone_id)
     if display_phone:
         _upsert_setting_value(db, "coexistence_display_phone", display_phone)
     _upsert_setting_value(db, "coexistence_subscribed", "true" if subscribed else "false")
@@ -469,8 +509,8 @@ def complete_whatsapp_embedded_signup(
 
     return {
         "status": "connected",
-        "waba_id": payload.waba_id,
-        "phone_number_id": payload.phone_number_id,
+        "waba_id": resolved_waba_id,
+        "phone_number_id": resolved_phone_id,
         "display_phone_number": display_phone or None,
         "subscribed": subscribed,
     }
