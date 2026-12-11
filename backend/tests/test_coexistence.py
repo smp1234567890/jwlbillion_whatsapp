@@ -171,7 +171,7 @@ def test_embedded_signup_settings_and_token_exchange(client, db, auth_headers, m
 
     res_status = client.get("/api/settings/whatsapp/coexistence", headers=auth_headers)
     assert res_status.status_code == status.HTTP_200_OK
-    assert res_status.json()["config_id"] == "1205730618781682"
+    assert res_status.json()["config_id"] == "2118360062198977"
 
     res_post = client.post(
         "/api/settings/whatsapp/embedded-signup",
