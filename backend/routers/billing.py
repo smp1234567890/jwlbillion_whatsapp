@@ -88,7 +88,7 @@ def get_billing_summary(
 
     if config.WHATSAPP_API_TOKEN and config.WHATSAPP_BUSINESS_ACCOUNT_ID:
         try:
-            waba_url = f"https://graph.facebook.com/v19.0/{config.WHATSAPP_BUSINESS_ACCOUNT_ID}"
+            waba_url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{config.WHATSAPP_BUSINESS_ACCOUNT_ID}"
             r = httpx.get(
                 waba_url,
                 params={"fields": "id,name,currency,timezone_id,account_review_status"},

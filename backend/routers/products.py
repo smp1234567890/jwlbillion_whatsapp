@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/shopify", tags=["Shopify Products"])
 
 @router.post("/sync-customers")
 def sync_shopify_customers(
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     """

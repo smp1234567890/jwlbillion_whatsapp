@@ -4,6 +4,7 @@ import csv
 import logging
 import hmac
 import hashlib
+import html as _html
 import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -54,6 +55,11 @@ async def correlation_id_middleware(request: Request, call_next):
     request.state.correlation_id = corr_id
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = corr_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/uploads/"):
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response
 
 
@@ -90,7 +96,7 @@ async def global_unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse(
         status_code=500,
         content={
-            "detail": f"An internal server error occurred: {type(exc).__name__}: {str(exc)}",
+            "detail": "An internal server error occurred.",
             "correlation_id": corr_id
         },
         headers={"X-Correlation-ID": corr_id}
@@ -168,7 +174,7 @@ def on_startup():
 
     # Diagnostic: confirm WEBHOOK_SECRET is loaded
     _ws = config.WEBHOOK_SECRET or ""
-    logger.info(f"[Startup] WEBHOOK_SECRET loaded: length={len(_ws)}, prefix={repr(_ws[:8])}")
+    logger.info(f"[Startup] WEBHOOK_SECRET loaded: length={len(_ws)}")
 
     # ── Schema Discipline ─────────────────────────────────────────────────────
     # All schema modifications are handled strictly via Alembic migrations.
@@ -325,7 +331,10 @@ def health_check():
 
 @app.get("/performance", response_class=HTMLResponse)
 @app.get("/noc", response_class=HTMLResponse)
-def visual_performance_noc(db: Session = Depends(get_db)):
+def visual_performance_noc(
+    current_user: models.User = Depends(auth.require_roles("admin")),
+    db: Session = Depends(get_db)
+):
     """
     Renders a standalone visual NOC dashboard directly from the backend server URL.
     Can be opened directly in any browser at https://<host>/performance.
@@ -354,11 +363,11 @@ def visual_performance_noc(db: Session = Depends(get_db)):
             stuck_camp_html += f"""
             <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:12px; margin-bottom:10px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <strong style="color:#111827; font-size:13px;">{c.get('title')} <span style="color:#6b7280; font-weight:normal;">#{c.get('id')}</span></strong>
-                    <span style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold;">{c.get('status')}</span>
+                    <strong style="color:#111827; font-size:13px;">{_html.escape(str(c.get('title') or ''))} <span style="color:#6b7280; font-weight:normal;">#{_html.escape(str(c.get('id') or ''))}</span></strong>
+                    <span style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold;">{_html.escape(str(c.get('status') or ''))}</span>
                 </div>
-                <div style="color:#b91c1c; font-size:12px; margin-top:6px;"> Reason: {c.get('stuck_reason')}</div>
-                <div style="font-size:11px; color:#4b5563; margin-top:6px;">Progress: <strong>{c.get('progress')}</strong> | Attempts: <strong>{c.get('attempt_count')}</strong> | Template: <code>{c.get('template_name')}</code></div>
+                <div style="color:#b91c1c; font-size:12px; margin-top:6px;"> Reason: {_html.escape(str(c.get('stuck_reason') or ''))}</div>
+                <div style="font-size:11px; color:#4b5563; margin-top:6px;">Progress: <strong>{_html.escape(str(c.get('progress') or ''))}</strong> | Attempts: <strong>{_html.escape(str(c.get('attempt_count') or ''))}</strong> | Template: <code>{_html.escape(str(c.get('template_name') or ''))}</code></div>
             </div>
             """
     else:
@@ -378,11 +387,11 @@ def visual_performance_noc(db: Session = Depends(get_db)):
             stuck_auto_html += f"""
             <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:12px; margin-bottom:10px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <strong style="color:#111827; font-size:13px;">Session #{a.get('session_id')} (Flow #{a.get('flow_id')})</strong>
-                    <span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold;">{a.get('status')}</span>
+                    <strong style="color:#111827; font-size:13px;">Session #{_html.escape(str(a.get('session_id') or ''))} (Flow #{_html.escape(str(a.get('flow_id') or ''))})</strong>
+                    <span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold;">{_html.escape(str(a.get('status') or ''))}</span>
                 </div>
-                <div style="color:#92400e; font-size:12px; margin-top:6px;"> Overdue by <strong>{a.get('overdue_by_mins')} min</strong> at step <code>{a.get('current_node_id') or 'start'}</code></div>
-                <div style="font-size:11px; color:#4b5563; margin-top:6px;">Phone: <code>{a.get('customer_phone')}</code> | Retries: <strong>{a.get('attempt_count')}</strong></div>
+                <div style="color:#92400e; font-size:12px; margin-top:6px;"> Overdue by <strong>{_html.escape(str(a.get('overdue_by_mins') or ''))} min</strong> at step <code>{_html.escape(str(a.get('current_node_id') or 'start'))}</code></div>
+                <div style="font-size:11px; color:#4b5563; margin-top:6px;">Phone: <code>{_html.escape(str(a.get('customer_phone') or ''))}</code> | Retries: <strong>{_html.escape(str(a.get('attempt_count') or ''))}</strong></div>
             </div>
             """
     else:

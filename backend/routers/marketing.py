@@ -597,7 +597,7 @@ def mock_store_inactive_feed(
 
 @router.post("/api/triggers/reengagement-sweep")
 def trigger_manual_reengagement_sweep(
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.require_roles("admin", "manager"))
 ):
     run_thirty_day_reengagement_sweep()
     return {

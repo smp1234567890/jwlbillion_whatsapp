@@ -29,7 +29,7 @@ def get_analytics_overview(
         logger.error(f"Error generating analytics overview: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to generate analytics overview: {str(e)}"
+            detail="Failed to generate analytics overview."
         )
 
 
@@ -52,7 +52,7 @@ def get_system_performance(
         logger.error(f"Error checking platform performance: {e}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to fetch system performance: {str(e)}"
+            detail="Failed to fetch system performance."
         )
 
 
@@ -139,7 +139,7 @@ def delete_storage_file(
         return {"status": "success", "deleted": safe_name}
     except Exception as e:
         logger.error(f"Failed to delete {fpath}: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to delete file: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to delete file.")
 
 
 @router.post("/storage/files/bulk-delete")
@@ -174,7 +174,7 @@ def bulk_delete_storage_files(
                     freed_bytes += sz
         except Exception as e:
             logger.error(f"Error purging older files: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail="Failed to purge older files.")
     elif filenames:
         for fname in filenames:
             safe_name = os.path.basename(fname)

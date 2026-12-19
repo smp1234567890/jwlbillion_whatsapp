@@ -8,12 +8,15 @@ import time
 import logging
 from datetime import datetime
 from typing import Optional
+from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, Request, HTTPException, BackgroundTasks
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+import config
 import models
 from database import get_db
+from rate_limiter import limiter
 
 logger = logging.getLogger("redirect_router")
 
@@ -83,6 +86,7 @@ def _delayed_followup_after_click(phone: str, tracking_code: str, delay_seconds:
 
 
 @router.get("/r/{tracking_code}")
+@limiter.limit("60/minute")
 def track_and_redirect(
     tracking_code: str,
     request: Request,
@@ -91,24 +95,31 @@ def track_and_redirect(
 ):
     """
     Public click-tracking redirect endpoint.
-    Example: https://130-210-23-25.sslip.io/r/c3_918780001820
     Records click event in link_clicks table and redirects browser to destination URL.
     """
     # Strip any trailing sentence punctuation that mobile clients or browsers include in tracking_code
-    tracking_code = (tracking_code or "").rstrip(".,;:!?")
+    tracking_code = (tracking_code or "").rstrip(".,;:!?")[:256]
     # 1. Parse tracking code pattern: e.g. "c{campaign_id}_{phone}" or custom code
     campaign_id = None
     recipient_phone = None
-    target_url = "https://jwlbillion.com"
+    public_domain = (getattr(config, "SHOPIFY_PUBLIC_DOMAIN", "") or "").replace("https://", "").replace("http://", "").strip("/")
+    base_store_url = f"https://{public_domain}" if public_domain else "https://example.invalid"
+    target_url = base_store_url
 
-    # Helper to validate and sanitize target URLs so nonexistent, truncated or hallucinated paths never 404
+    # Helper to validate and sanitize target URLs so open redirects and hallucinated paths are blocked
     def _sanitize_destination(raw_target: str) -> str:
-        if not raw_target or not raw_target.startswith("http://") and not raw_target.startswith("https://"):
-            return "https://jwlbillion.com"
+        if not raw_target or not public_domain:
+            return base_store_url
         u_clean = raw_target.rstrip(".,;:!?")
+        try:
+            parsed = urlparse(u_clean)
+        except Exception:
+            return base_store_url
+        host = (parsed.hostname or "").lower()
+        domain_lc = public_domain.lower()
+        if parsed.scheme not in ("http", "https") or not (host == domain_lc or host.endswith("." + domain_lc)):
+            return base_store_url
         u_lower = u_clean.lower()
-        if "jwlbillion.com" not in u_lower or u_clean.strip() in ["https://", "http://", "https:/", "http:/"]:
-            return "https://jwlbillion.com"
 
         from services.shopify_service import fetch_shopify_products
         try:
@@ -122,20 +133,19 @@ def track_and_redirect(
         if prod_m:
             slug = prod_m.group(1).lower()
             if valid_handles and slug not in valid_handles:
-                # 404 product slug fallback to matching collection
                 if "earring" in slug:
-                    return "https://jwlbillion.com/collections/womens-earrings"
+                    return f"{base_store_url}/collections/womens-earrings"
                 elif "bangle" in slug:
-                    return "https://jwlbillion.com/collections/bangle"
+                    return f"{base_store_url}/collections/bangle"
                 elif "bracelet" in slug or "kada" in slug:
-                    return "https://jwlbillion.com/collections/bangle"
+                    return f"{base_store_url}/collections/bangle"
                 elif "chain" in slug:
-                    return "https://jwlbillion.com/collections/chains"
+                    return f"{base_store_url}/collections/chains"
                 elif "ring" in slug:
-                    return "https://jwlbillion.com/collections/womens-ring"
+                    return f"{base_store_url}/collections/womens-ring"
                 elif "necklace" in slug or "pendant" in slug or "gale" in slug or "choker" in slug:
-                    return "https://jwlbillion.com/collections/womens-necklace"
-                return "https://jwlbillion.com/collections/all"
+                    return f"{base_store_url}/collections/womens-necklace"
+                return f"{base_store_url}/collections/all"
             return u_clean
 
         if "/collections/" in u_clean:
@@ -143,29 +153,28 @@ def track_and_redirect(
             if c_m:
                 cslug = c_m.group(1).lower()
                 if cslug in ["necklace", "necklaces", "pendant", "pendants", "choker"]:
-                    return "https://jwlbillion.com/collections/womens-necklace"
+                    return f"{base_store_url}/collections/womens-necklace"
                 elif cslug in ["earring", "earrings"]:
-                    return "https://jwlbillion.com/collections/womens-earrings"
+                    return f"{base_store_url}/collections/womens-earrings"
                 elif cslug in ["bracelet", "bracelets", "kada", "kadas"]:
-                    return "https://jwlbillion.com/collections/bangle"
+                    return f"{base_store_url}/collections/bangle"
                 elif cslug in ["ring", "rings"]:
-                    return "https://jwlbillion.com/collections/womens-ring"
+                    return f"{base_store_url}/collections/womens-ring"
             return u_clean
 
-        # Malformed route like /ladies-earrings/
         if "earring" in u_lower:
-            return "https://jwlbillion.com/collections/womens-earrings"
+            return f"{base_store_url}/collections/womens-earrings"
         elif "bangle" in u_lower:
-            return "https://jwlbillion.com/collections/bangle"
+            return f"{base_store_url}/collections/bangle"
         elif "bracelet" in u_lower or "kada" in u_lower:
-            return "https://jwlbillion.com/collections/bangle"
+            return f"{base_store_url}/collections/bangle"
         elif "chain" in u_lower:
-            return "https://jwlbillion.com/collections/chains"
+            return f"{base_store_url}/collections/chains"
         elif "ring" in u_lower:
-            return "https://jwlbillion.com/collections/womens-ring"
+            return f"{base_store_url}/collections/womens-ring"
         elif "necklace" in u_lower or "pendant" in u_lower or "gale" in u_lower or "choker" in u_lower:
-            return "https://jwlbillion.com/collections/womens-necklace"
-        return "https://jwlbillion.com"
+            return f"{base_store_url}/collections/womens-necklace"
+        return base_store_url
 
     # Check if this tracking code was pre-registered or if it follows structured convention
     existing_click = db.query(models.LinkClick).filter(models.LinkClick.tracking_code == tracking_code).first()
@@ -202,9 +211,9 @@ def track_and_redirect(
                 # Lookup campaign template or default product
                 camp = db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
                 if camp and "pyrite" in (camp.template_name or "").lower():
-                    target_url = "https://jwlbillion.com/products/pyrite-anklet-for-womens"
+                    target_url = f"{base_store_url}/products/pyrite-anklet-for-womens"
             elif prefix.startswith("cart"):
-                target_url = "https://jwlbillion.com/cart"
+                target_url = f"{base_store_url}/cart"
 
     # Determine distinct click source: "chat", "broadcast", or "cart_recovery"
     click_source = "broadcast" if campaign_id else ("cart_recovery" if tracking_code.startswith("cart_") else "chat")

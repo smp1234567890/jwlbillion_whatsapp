@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { RefreshCw, ShoppingBag, Image as ImageIcon, MessageSquare } from "lucide-react";
 
-const API_BASE = import.meta.env.VITE_API_URL || "https://api.jwlbillion.com";
+const API_BASE = import.meta.env.VITE_API_URL || "";
 
 export default function ProductAnalysisPage({ token, onOpenChat }) {
   const [days, setDays] = useState(30);

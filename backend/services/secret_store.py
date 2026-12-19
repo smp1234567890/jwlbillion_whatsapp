@@ -13,7 +13,9 @@ def derive_key(master_key: Optional[str] = None) -> bytes:
     """
     Derives a 256-bit (32-byte) key for AES-GCM from the configured APP_ENCRYPTION_KEY.
     """
-    raw_key = master_key or config.APP_ENCRYPTION_KEY or config.SECRET_KEY or "fallback-dev-secret-key-32bytes!!"
+    raw_key = master_key or config.APP_ENCRYPTION_KEY or config.SECRET_KEY
+    if not raw_key:
+        raise RuntimeError("APP_ENCRYPTION_KEY must be configured for secret encryption.")
     return hashlib.sha256(raw_key.encode("utf-8")).digest()
 
 

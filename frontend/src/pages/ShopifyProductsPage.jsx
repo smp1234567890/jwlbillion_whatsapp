@@ -243,12 +243,29 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
         return;
       }
 
+      const escapeHtml = (val) =>
+        String(val ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      const safeUrl = (raw) => {
+        try {
+          const u = new URL(raw);
+          return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+        } catch {
+          return "";
+        }
+      };
+
       const rowsHtml = filteredProducts
         .map((p, idx) => {
           const attr = extractProductAttributes(p);
-          const imgSrc = p.image_url || "";
+          const imgSrc = safeUrl(p.image_url || "");
+          const safeLink = safeUrl(attr.productLink || "");
           const imgTag = imgSrc
-            ? `<img src="${imgSrc}" alt="" style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d5db; display: block; margin: 0 auto;" crossorigin="anonymous" />`
+            ? `<img src="${escapeHtml(imgSrc)}" alt="" style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #d1d5db; display: block; margin: 0 auto;" crossorigin="anonymous" />`
             : `<div style="width: 76px; height: 76px; background: #f3f4f6; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9ca3af; text-align: center; margin: 0 auto;">No Img</div>`;
 
           return `
@@ -256,20 +273,20 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               <td style="text-align: center; color: #6b7280; font-weight: 500;">${idx + 1}</td>
               <td style="text-align: center; vertical-align: middle;">${imgTag}</td>
               <td style="font-weight: 600; color: #111827;">
-                <div>${p.title || ""}</div>
-                ${attr.productLink ? `<a href="${attr.productLink}" target="_blank" style="font-size: 9px; color: #059669; text-decoration: none; word-break: break-all;">View on Store ↗</a>` : ""}
+                <div>${escapeHtml(p.title || "")}</div>
+                ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" style="font-size: 9px; color: #059669; text-decoration: none; word-break: break-all;">View on Store ↗</a>` : ""}
               </td>
               <td style="font-size: 9px; color: #4b5563; max-width: 160px; line-height: 1.3;">
-                ${attr.description ? attr.description.slice(0, 110) + (attr.description.length > 110 ? "..." : "") : "-"}
+                ${escapeHtml(attr.description ? attr.description.slice(0, 110) + (attr.description.length > 110 ? "..." : "") : "-")}
               </td>
-              <td><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.material}</span></td>
-              <td><span style="background: #eff6ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.colour}</span></td>
-              <td><span style="background: #ecfdf5; color: #065f46; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${attr.packingSize}</span></td>
-              <td style="font-family: monospace; font-size: 10px; color: #4b5563;">${attr.sku}</td>
+              <td><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${escapeHtml(attr.material)}</span></td>
+              <td><span style="background: #eff6ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${escapeHtml(attr.colour)}</span></td>
+              <td><span style="background: #ecfdf5; color: #065f46; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 10px;">${escapeHtml(attr.packingSize)}</span></td>
+              <td style="font-family: monospace; font-size: 10px; color: #4b5563;">${escapeHtml(attr.sku)}</td>
               <td style="text-align: right; font-weight: 600; color: #4b5563;">₹${parseFloat(attr.costingAmount).toLocaleString("en-IN")}</td>
               <td style="text-align: right; font-weight: 700; color: #047857;">₹${parseFloat(attr.listingAmount).toLocaleString("en-IN")}</td>
-              <td style="font-size: 10px; color: #4b5563; max-width: 140px;">${attr.tagsStr || "-"}</td>
-              <td><span style="background: #f3e8ff; color: #6b21a8; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px;">${attr.categoryStr}</span></td>
+              <td style="font-size: 10px; color: #4b5563; max-width: 140px;">${escapeHtml(attr.tagsStr || "-")}</td>
+              <td><span style="background: #f3e8ff; color: #6b21a8; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px;">${escapeHtml(attr.categoryStr)}</span></td>
             </tr>
           `;
         })
@@ -363,7 +380,7 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
           <div class="header-bar">
             <div>
               <h1 class="brand-title">JWL BILLION — Product Listing Catalog</h1>
-              <div class="brand-subtitle">Store: ${storeDomain || "jewellers-fashion.myshopify.com"} &bull; Real-time Live Catalog</div>
+              <div class="brand-subtitle">Store: ${escapeHtml(storeDomain || "Configured Store")} &bull; Real-time Live Catalog</div>
             </div>
             <div class="meta-badge">
               <div><strong>Export Date:</strong> ${dateStr}</div>
@@ -762,8 +779,8 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               type="button"
               onClick={() => setViewMode("grid")}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${viewMode === "grid"
-                  ? "bg-white text-gray-900 shadow-xs"
-                  : "text-gray-500 hover:text-gray-900"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-500 hover:text-gray-900"
                 }`}
               title="Grid Catalog View"
             >
@@ -774,8 +791,8 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
               type="button"
               onClick={() => setViewMode("table")}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${viewMode === "table"
-                  ? "bg-white text-emerald-700 shadow-xs"
-                  : "text-gray-500 hover:text-gray-900"
+                ? "bg-white text-emerald-700 shadow-xs"
+                : "text-gray-500 hover:text-gray-900"
                 }`}
               title="Tabular Listing View"
             >
@@ -1180,8 +1197,8 @@ export default function ShopifyProductsPage({ initialView = "grid" }) {
                     {/* Stock status indicator */}
                     <span
                       className={`absolute top-3 right-3 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 ${p.available
-                          ? "bg-emerald-500 text-white"
-                          : "bg-gray-700 text-white"
+                        ? "bg-emerald-500 text-white"
+                        : "bg-gray-700 text-white"
                         }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-white"></span>

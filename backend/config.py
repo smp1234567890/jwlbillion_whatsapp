@@ -1,5 +1,6 @@
 import os
 import logging
+import secrets
 import warnings
 from dotenv import load_dotenv
 
@@ -27,7 +28,7 @@ if not SECRET_KEY:
         "SECRET_KEY is not set in environment. Falling back to an ephemeral dev key. "
         "Set SECRET_KEY in your .env or host dashboard for production."
     )
-    SECRET_KEY = "dev_secret_key_change_in_production_environment"
+    SECRET_KEY = secrets.token_urlsafe(32)
 
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
@@ -148,11 +149,11 @@ STORE_LOCATION = os.getenv("STORE_LOCATION", "")
 # ── Initial Admin & Service Account Credentials ──
 INITIAL_ADMIN_USERNAME = os.getenv("INITIAL_ADMIN_USERNAME", "admin").strip()
 INITIAL_ADMIN_PASSWORD = os.getenv("INITIAL_ADMIN_PASSWORD")
-INITIAL_ADMIN_EMAIL = os.getenv("INITIAL_ADMIN_EMAIL", "admin@jwl-billion.com").strip()
+INITIAL_ADMIN_EMAIL = os.getenv("INITIAL_ADMIN_EMAIL", "").strip()
 
 ECOM_SERVICE_USERNAME = os.getenv("ECOM_SERVICE_USERNAME", "ecom_service").strip()
 ECOM_SERVICE_PASSWORD = os.getenv("ECOM_SERVICE_PASSWORD")
-ECOM_SERVICE_EMAIL = os.getenv("ECOM_SERVICE_EMAIL", "ecommerce@jwl-billion.com").strip()
+ECOM_SERVICE_EMAIL = os.getenv("ECOM_SERVICE_EMAIL", "").strip()
 
 # ── Integration Gateway & Secret Storage ──
 INTEGRATION_ALLOWED_HOSTS_RAW = os.getenv("INTEGRATION_ALLOWED_HOSTS", "")

@@ -429,18 +429,24 @@ async def upload_template_media(
     and uploads to Meta to obtain a media_id / handle for template approval.
     Enforces Meta size limits: Videos <= 16MB, Images <= 5MB, Documents <= 100MB.
     """
-    file_bytes = await file.read()
-    orig_filename = file.filename or f"upload_{uuid.uuid4().hex}"
+    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".3gp", ".mov", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt"}
+    orig_filename = os.path.basename(file.filename or f"upload_{uuid.uuid4().hex}")
+    ext = os.path.splitext(orig_filename)[1].lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail=f"Unsupported file extension '{ext}'.")
+    max_template_bytes = 50 * 1024 * 1024
+    file_bytes = await file.read(max_template_bytes + 1)
+    if len(file_bytes) > max_template_bytes:
+        raise HTTPException(status_code=413, detail="File exceeds maximum allowed size (50 MB).")
     mime_type = file.content_type or "application/octet-stream"
     file_size = len(file_bytes)
-    is_video = mime_type.startswith("video/") or orig_filename.lower().endswith((".mp4", ".3gp", ".mov", ".mkv", ".avi"))
+    is_video = mime_type.startswith("video/") or ext in (".mp4", ".3gp", ".mov")
 
     upload_dir = "uploads"
     os.makedirs(upload_dir, exist_ok=True)
 
     # Content-hash deduplication: check if identical file was already uploaded
     file_hash = hashlib.sha256(file_bytes).hexdigest()[:16]
-    ext = os.path.splitext(orig_filename)[1].lower()
     existing_match = None
     try:
         for fname in os.listdir(upload_dir):
@@ -455,7 +461,8 @@ async def upload_template_media(
         local_path = os.path.join(upload_dir, saved_filename)
         logger.info(f"[Deduplication] Reused existing identical upload: {saved_filename}")
     else:
-        clean_base = os.path.splitext(orig_filename)[0].replace(" ", "_")[:24]
+        import re as _re
+        clean_base = _re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(orig_filename)[0])[:24] or "file"
         saved_filename = f"hash_{file_hash}_{clean_base}{ext}"
         local_path = os.path.join(upload_dir, saved_filename)
         with open(local_path, "wb") as f_out:

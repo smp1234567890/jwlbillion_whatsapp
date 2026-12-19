@@ -169,15 +169,9 @@ async def get_sync_webhook_authenticated_user(
     """
     secret = (config.WEBHOOK_SECRET or "").strip()
 
-    # 1. API Key Header
+    # 1. API Key Header (query-string api_key disabled to avoid leaking secrets in logs)
     api_key = request.headers.get("X-API-Key") or request.headers.get("x-api-key")
     if api_key and secret and hmac.compare_digest(api_key.strip(), secret):
-        svc = db.query(models.User).filter(models.User.username == config.ECOM_SERVICE_USERNAME).first()
-        return svc or models.User(username=config.ECOM_SERVICE_USERNAME, role="admin", is_active=True)
-
-    # 2. Query param api_key
-    query_key = request.query_params.get("api_key")
-    if query_key and secret and hmac.compare_digest(query_key.strip(), secret):
         svc = db.query(models.User).filter(models.User.username == config.ECOM_SERVICE_USERNAME).first()
         return svc or models.User(username=config.ECOM_SERVICE_USERNAME, role="admin", is_active=True)
 
@@ -1007,7 +1001,7 @@ def verify_whatsapp_webhook(
         logger.error("WHATSAPP_VERIFY_TOKEN is not configured in environment variables.")
         raise HTTPException(status_code=500, detail="Webhook verify token not configured on server")
 
-    if mode == "subscribe" and token == config.WHATSAPP_VERIFY_TOKEN:
+    if mode == "subscribe" and token and hmac.compare_digest(token, config.WHATSAPP_VERIFY_TOKEN):
         return int(challenge) if challenge and challenge.isdigit() else challenge
     raise HTTPException(status_code=403, detail="Verification token mismatch")
 
@@ -1146,29 +1140,28 @@ async def receive_inbound_whatsapp_message(
     raw_body = await request.body()
     payload_hash = hashlib.sha256(raw_body).hexdigest()
 
-    if config.ENVIRONMENT == "production" or config.META_APP_SECRET:
-        if not config.META_APP_SECRET:
-            logger.error("[Meta Webhook Security] META_APP_SECRET is not configured in production!")
-            raise HTTPException(status_code=500, detail="Server webhook security configuration error")
-        expected_signature = "sha256=" + hmac.new(
-            config.META_APP_SECRET.encode(), raw_body, hashlib.sha256
-        ).hexdigest()
-        if not signature or not hmac.compare_digest(expected_signature, signature):
-            failed_event = models.WebhookEvent(
-                source="meta",
-                event_type="meta_auth_failure",
-                external_event_id=None,
-                idempotency_key=f"meta_auth_failure:{correlation_id}",
-                hmac_validated=False,
-                correlation_id=correlation_id,
-                received_at=datetime.utcnow()
-            )
-            db.add(failed_event)
-            try:
-                db.commit()
-            except Exception:
-                db.rollback()
-            raise HTTPException(status_code=401, detail="Invalid Meta webhook signature")
+    if not config.META_APP_SECRET:
+        logger.error("[Meta Webhook Security] META_APP_SECRET is not configured!")
+        raise HTTPException(status_code=500, detail="Server webhook security configuration error")
+    expected_signature = "sha256=" + hmac.new(
+        config.META_APP_SECRET.encode(), raw_body, hashlib.sha256
+    ).hexdigest()
+    if not signature or not hmac.compare_digest(expected_signature, signature):
+        failed_event = models.WebhookEvent(
+            source="meta",
+            event_type="meta_auth_failure",
+            external_event_id=None,
+            idempotency_key=f"meta_auth_failure:{correlation_id}",
+            hmac_validated=False,
+            correlation_id=correlation_id,
+            received_at=datetime.utcnow()
+        )
+        db.add(failed_event)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+        raise HTTPException(status_code=401, detail="Invalid Meta webhook signature")
 
     try:
         import json

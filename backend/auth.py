@@ -19,7 +19,7 @@ SECRET_KEY = config.SECRET_KEY
 ALGORITHM = config.ALGORITHM
 ACCESS_TOKEN_EXPIRE_MINUTES = config.ACCESS_TOKEN_EXPIRE_MINUTES
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=4)
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=12)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
@@ -95,7 +95,7 @@ def rotate_refresh_token(db: Session, raw_token: str) -> tuple[str, str]:
     if not user or not user.is_active:
         raise RefreshTokenInvalidError("User inactive or not found")
 
-    if token_record.revoked_at is not None:
+    if token_record.is_revoked or token_record.revoked_at is not None:
         raise RefreshTokenInvalidError("Refresh token has been revoked")
 
     if token_record.rotated_at is not None:
@@ -190,7 +190,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 
         # Session invalidation check: verify token auth_version matches user's current auth_version
         token_auth_version = payload.get("auth_version")
-        if token_auth_version is not None and token_auth_version != getattr(user, "auth_version", 1):
+        if token_auth_version is None or token_auth_version != getattr(user, "auth_version", 1):
             raise credentials_exception
 
         return user
@@ -213,6 +213,40 @@ def require_roles(*allowed_roles: str) -> Callable:
 
 def verify_user_stepup_auth(user: models.User, password: Optional[str], two_factor_code: Optional[str], db: Session):
     """
-    Step-Up Authentication Guard: 2FA removed as requested for maximum speed and simplicity.
+    Step-Up Authentication Guard: verifies account password and, when 2FA is enabled,
+    validates the TOTP or active email recovery code.
     """
+    import hmac
+    import pyotp
+
+    if not password or not verify_password(password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Step-up verification failed: incorrect account password."
+        )
+
+    if getattr(user, "is_2fa_enabled", False):
+        code = (two_factor_code or "").strip().replace(" ", "")
+        if not code:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Step-up verification failed: 2FA code is required."
+            )
+        verified = False
+        if user.totp_secret:
+            try:
+                verified = pyotp.TOTP(user.totp_secret).verify(code, valid_window=1)
+            except Exception:
+                verified = False
+        if not verified and user.email_recovery_code and user.email_recovery_code_expires:
+            if datetime.utcnow() <= user.email_recovery_code_expires and hmac.compare_digest(user.email_recovery_code, code):
+                verified = True
+                user.email_recovery_code = None
+                user.email_recovery_code_expires = None
+                db.commit()
+        if not verified:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Step-up verification failed: invalid 2FA code."
+            )
     return True

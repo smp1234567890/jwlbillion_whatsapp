@@ -246,8 +246,10 @@ def fetch_shopify_products(limit: int = 250) -> Dict[str, Any]:
     and falls back to Admin API if credentials exist.
     Product URLs use the public custom domain (e.g. jwlbillion.com) instead of the myshopify backend domain.
     """
-    domain = config.SHOPIFY_STORE_DOMAIN or "jewellers-fashion.myshopify.com"
-    public_domain = getattr(config, "SHOPIFY_PUBLIC_DOMAIN", None) or "jwlbillion.com"
+    domain = config.SHOPIFY_STORE_DOMAIN
+    public_domain = getattr(config, "SHOPIFY_PUBLIC_DOMAIN", "") or ""
+    if not domain:
+        return {"status": "error", "products": [], "message": "SHOPIFY_STORE_DOMAIN not configured."}
     public_domain = public_domain.replace("https://", "").replace("http://", "").rstrip("/")
 
     url = f"https://{domain}/products.json?limit={min(limit, 250)}"

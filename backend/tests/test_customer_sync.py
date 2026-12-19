@@ -104,7 +104,7 @@ def test_customer_sync_hmac_auth(client, db):
     assert res.status_code == status.HTTP_200_OK
     assert res.json()["contact"]["phone"] == phone
 
-def test_customer_sync_query_param_auth(client, db):
+def test_customer_sync_query_param_auth_rejected(client, db):
     phone = "+919876500005"
     db.query(models.Contact).filter(models.Contact.phone == phone).delete()
     db.commit()
@@ -113,8 +113,7 @@ def test_customer_sync_query_param_auth(client, db):
         f"/api/webhooks/customer-created?api_key={config.WEBHOOK_SECRET}",
         json={"phone": phone, "name": "Query Param User"}
     )
-    assert res.status_code == status.HTTP_200_OK
-    assert res.json()["contact"]["name"] == "Query Param User"
+    assert res.status_code == status.HTTP_401_UNAUTHORIZED
 
 def test_customer_sync_missing_phone(client):
     headers = {"X-API-Key": config.WEBHOOK_SECRET}

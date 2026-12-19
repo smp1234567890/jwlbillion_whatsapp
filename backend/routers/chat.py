@@ -701,9 +701,21 @@ async def send_chat_media_message(
     if media_type_clean not in ["image", "document", "video", "audio"]:
         raise HTTPException(status_code=400, detail="Invalid media_type. Must be image, document, video, or audio.")
 
-    # Read file contents and save locally to uploads
-    file_bytes = await file.read()
-    orig_filename = file.filename or f"upload_{uuid.uuid4().hex}"
+    # Read file contents with size limit and extension allowlist to prevent DoS / stored XSS
+    allowed_exts = {
+        "image": {".jpg", ".jpeg", ".png", ".webp"},
+        "video": {".mp4", ".3gp", ".mov"},
+        "audio": {".ogg", ".opus", ".mp3", ".m4a", ".wav", ".aac", ".amr"},
+        "document": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt", ".ppt", ".pptx"},
+    }
+    max_bytes = {"image": 5 * 1024 * 1024, "video": 16 * 1024 * 1024, "audio": 16 * 1024 * 1024, "document": 25 * 1024 * 1024}[media_type_clean]
+    orig_filename = os.path.basename(file.filename or f"upload_{uuid.uuid4().hex}")
+    ext = os.path.splitext(orig_filename)[1].lower()
+    if ext not in allowed_exts[media_type_clean]:
+        raise HTTPException(status_code=400, detail=f"Unsupported file extension '{ext}' for {media_type_clean}.")
+    file_bytes = await file.read(max_bytes + 1)
+    if len(file_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"File exceeds maximum allowed size ({max_bytes // (1024 * 1024)} MB).")
     mime_type = file.content_type or "application/octet-stream"
 
     upload_dir = "uploads"
@@ -711,7 +723,6 @@ async def send_chat_media_message(
 
     # Content-hash deduplication: check if identical file was already uploaded
     file_hash = hashlib.sha256(file_bytes).hexdigest()[:16]
-    ext = os.path.splitext(orig_filename)[1].lower()
     existing_match = None
     try:
         for fname in os.listdir(upload_dir):
@@ -725,7 +736,8 @@ async def send_chat_media_message(
         saved_filename = existing_match
         logger.info(f"[Chat Media Deduplication] Reused existing upload: {saved_filename}")
     else:
-        clean_base = os.path.splitext(orig_filename)[0].replace(" ", "_")[:24]
+        import re as _re
+        clean_base = _re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(orig_filename)[0])[:24] or "file"
         saved_filename = f"hash_{file_hash}_{clean_base}{ext}"
         local_path = os.path.join(upload_dir, saved_filename)
         with open(local_path, "wb") as f_out:

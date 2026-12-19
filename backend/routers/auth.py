@@ -5,6 +5,7 @@ registration status, and administrative user CRUD operations.
 """
 
 import base64
+import hmac
 import io
 import logging
 import secrets
@@ -126,15 +127,15 @@ def login(
     client_ip = get_trusted_client_ip(request)
     fail_key = f"{client_ip}:{payload.username.strip().lower()}"
 
-    # Fast in-memory check to prevent external I/O latency on login
-    if FAILED_LOGIN_ATTEMPTS.get(fail_key, 0) >= 10:
+    # Redis-backed failed-login throttling across restarts and workers
+    if get_failed_attempts(fail_key) >= 10:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Account temporarily locked for 15 minutes."
         )
 
     user = db.query(models.User).filter(models.User.username == payload.username).first()
-    if not user or not auth.verify_password(payload.password, user.hashed_password):
+    if not user or not user.is_active or not auth.verify_password(payload.password, user.hashed_password):
         record_failed_attempt(fail_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -142,11 +143,9 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    # Automatic Rehash: upgrade stored hash to fast rounds (rounds=4) on successful login
+    # Automatic Rehash: upgrade outdated/weaker hashes to current bcrypt cost on login
     try:
-        if auth.pwd_context.needs_update(user.hashed_password) or (
-            user.hashed_password and not user.hashed_password.startswith("$2b$04$")
-        ):
+        if auth.pwd_context.needs_update(user.hashed_password):
             user.hashed_password = auth.get_password_hash(payload.password)
             db.commit()
     except Exception as rehash_err:
@@ -225,7 +224,7 @@ def verify_two_factor_code(
             logger.warning(f"Error in TOTP verification: {e}")
 
     if not verified and user.email_recovery_code and user.email_recovery_code_expires:
-        if datetime.utcnow() <= user.email_recovery_code_expires and user.email_recovery_code == code:
+        if datetime.utcnow() <= user.email_recovery_code_expires and hmac.compare_digest(user.email_recovery_code, code):
             verified = True
             user.email_recovery_code = None
             user.email_recovery_code_expires = None
@@ -586,6 +585,7 @@ def logout_endpoint(
         rec = db.query(models.RefreshToken).filter(models.RefreshToken.token_hash == token_hash).first()
         if rec:
             rec.is_revoked = True
+            rec.revoked_at = datetime.utcnow()
             db.commit()
 
     is_prod = config.ENVIRONMENT == "production"

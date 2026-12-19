@@ -1695,12 +1695,17 @@ export default function TemplateModal({
                         alt="Header preview"
                         className="w-full h-auto max-h-48 object-cover"
                         onError={(e) => {
+                          const parent = e.target.parentElement;
                           e.target.style.display = "none";
-                          e.target.parentElement.innerHTML = `
-                            <div class="w-full h-36 bg-gray-200 flex flex-col items-center justify-center text-gray-500 gap-1">
-                              <span class="text-[11px] font-semibold">[IMAGE Media Header]</span>
-                            </div>
-                          `;
+                          if (parent) {
+                            const fallback = document.createElement("div");
+                            fallback.className = "w-full h-36 bg-gray-200 flex flex-col items-center justify-center text-gray-500 gap-1";
+                            const label = document.createElement("span");
+                            label.className = "text-[11px] font-semibold";
+                            label.textContent = "[IMAGE Media Header]";
+                            fallback.appendChild(label);
+                            parent.replaceChildren(fallback);
+                          }
                         }}
                       />
                     </div>
