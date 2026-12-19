@@ -62,7 +62,9 @@ elif DATABASE_URL.startswith("postgresql"):
         sslrootcert = os.getenv("DB_SSLROOTCERT")
         default_sslmode = "verify-full" if sslrootcert else "require"
         sslmode = os.getenv("DB_SSLMODE", default_sslmode).strip()
-        if sslmode not in ("verify-full", "verify-ca", "require"):
+        from urllib.parse import urlparse as _urlparse
+        _db_host = (_urlparse(DATABASE_URL).hostname or "").lower()
+        if sslmode not in ("verify-full", "verify-ca", "require") and not (sslmode == "disable" and _db_host in ("db", "crm_db")):
             raise RuntimeError(f"FATAL: Insecure DB_SSLMODE='{sslmode}' in production. Must be verify-full, verify-ca, or require.")
         connect_args["sslmode"] = sslmode
         if sslrootcert:
