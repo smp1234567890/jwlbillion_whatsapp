@@ -1,4 +1,5 @@
 import os
+import time
 import logging
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,15 +11,26 @@ from database import get_db
 import auth
 import models
 import config
+from services import pii_service
+from services.phone_service import normalize_phone, InvalidPhoneNumberError
 
 logger = logging.getLogger("calls_router")
 
-# Global in-memory cache for pending call WebRTC events
+# Global in-memory cache for pending call WebRTC events (bounded TTL + ownership)
 PENDING_CALL_EVENTS = {}
+_CALL_OWNERS = {}
+_CALL_EVENT_TTL_SECONDS = 300
+
+
+def _prune_call_events():
+    cutoff = time.time() - _CALL_EVENT_TTL_SECONDS
+    expired = [cid for cid, meta in list(_CALL_OWNERS.items()) if meta.get("ts", 0) < cutoff]
+    for cid in expired:
+        _CALL_OWNERS.pop(cid, None)
+        PENDING_CALL_EVENTS.pop(cid, None)
+
 
 router = APIRouter(prefix="/api/calls", tags=["calls"])
-
-GRAPH_API_VERSION = "v21.0"
 
 class SendCallPermissionRequest(BaseModel):
     customer_phone: str
@@ -31,19 +43,25 @@ class InitiateCallRequest(BaseModel):
 @router.get("/permission")
 async def check_call_permission(
     phone: str = Query(..., description="Customer phone number with country code"),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
 ):
     """
     Checks Meta Cloud API to verify if the business has permission to call this customer via WhatsApp.
     """
-    clean_phone = phone.replace("+", "").replace(" ", "").replace("-", "")
+    try:
+        normalized = normalize_phone(phone)
+    except InvalidPhoneNumberError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    pii_service.verify_support_send_permission(db, current_user, normalized)
+    clean_phone = normalized.lstrip("+")
     phone_id = config.WHATSAPP_PHONE_NUMBER_ID
     token = config.WHATSAPP_API_TOKEN
 
     if not phone_id or not token:
         raise HTTPException(status_code=500, detail="WhatsApp Cloud API credentials not configured")
 
-    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_id}/call_permissions"
+    url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{phone_id}/call_permissions"
     params = {"user_wa_id": clean_phone}
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -80,7 +98,7 @@ async def check_call_permission(
             }
     except Exception as e:
         logger.error(f"Exception checking call permissions: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to check call permissions.")
 
 @router.post("/request-permission")
 async def send_call_permission_request(
@@ -92,14 +110,19 @@ async def send_call_permission_request(
     Sends an interactive call_permission_request message to the customer's WhatsApp chat.
     When the customer taps 'Allow', Meta grants calling permission for 7 days or permanent.
     """
-    clean_phone = req.customer_phone.replace("+", "").replace(" ", "").replace("-", "")
+    try:
+        normalized = normalize_phone(req.customer_phone)
+    except InvalidPhoneNumberError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    pii_service.verify_support_send_permission(db, current_user, normalized)
+    clean_phone = normalized.lstrip("+")
     phone_id = config.WHATSAPP_PHONE_NUMBER_ID
     token = config.WHATSAPP_API_TOKEN
 
     if not phone_id or not token:
         raise HTTPException(status_code=500, detail="WhatsApp Cloud API credentials not configured")
 
-    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_id}/messages"
+    url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{phone_id}/messages"
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"
@@ -140,21 +163,27 @@ async def send_call_permission_request(
         raise
     except Exception as e:
         logger.error(f"Exception sending call permission request: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to send call permission request.")
 
 @router.post("/initiate")
 async def initiate_whatsapp_call(
     req: InitiateCallRequest,
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
 ):
     """
     Initiates an outbound WhatsApp voice call using WebRTC SDP offer.
     """
-    clean_phone = req.customer_phone.replace("+", "").replace(" ", "").replace("-", "")
+    try:
+        normalized = normalize_phone(req.customer_phone)
+    except InvalidPhoneNumberError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    pii_service.verify_support_send_permission(db, current_user, normalized)
+    clean_phone = normalized.lstrip("+")
     phone_id = config.WHATSAPP_PHONE_NUMBER_ID
     token = config.WHATSAPP_API_TOKEN
 
-    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_id}/calls"
+    url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{phone_id}/calls"
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"
@@ -182,6 +211,9 @@ async def initiate_whatsapp_call(
 
             calls_list = data.get("calls", [])
             extracted_cid = calls_list[0].get("id") if (calls_list and isinstance(calls_list, list)) else data.get("call_id")
+            if extracted_cid:
+                _prune_call_events()
+                _CALL_OWNERS[extracted_cid] = {"user_id": current_user.id, "ts": time.time()}
 
             return {
                 "status": "success",
@@ -191,7 +223,8 @@ async def initiate_whatsapp_call(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"Exception initiating call: {e}")
+        raise HTTPException(status_code=500, detail="Failed to initiate call.")
 
 class TerminateCallRequest(BaseModel):
     call_id: str
@@ -204,6 +237,11 @@ async def get_call_status(
     """
     Polls real-time WebRTC SDP answer and event updates for an active call.
     """
+    _prune_call_events()
+    owner = _CALL_OWNERS.get(call_id)
+    if current_user.role not in ("admin", "manager"):
+        if not owner or owner.get("user_id") != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied for this call.")
     event_data = PENDING_CALL_EVENTS.get(call_id)
     if event_data:
         return {"status": "success", "event": event_data}
@@ -217,10 +255,15 @@ async def terminate_whatsapp_call(
     """
     Terminates an active WhatsApp voice call.
     """
+    _prune_call_events()
+    owner = _CALL_OWNERS.get(req.call_id)
+    if current_user.role not in ("admin", "manager"):
+        if not owner or owner.get("user_id") != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied for this call.")
     phone_id = config.WHATSAPP_PHONE_NUMBER_ID
     token = config.WHATSAPP_API_TOKEN
 
-    url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_id}/calls"
+    url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{phone_id}/calls"
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"
@@ -236,12 +279,10 @@ async def terminate_whatsapp_call(
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(url, json=payload, headers=headers)
             data = resp.json()
+            _CALL_OWNERS.pop(req.call_id, None)
+            PENDING_CALL_EVENTS.pop(req.call_id, None)
             return {"status": "success", "data": data}
     except Exception as e:
         logger.error(f"Error terminating call: {e}")
-        return {"status": "error", "detail": str(e)}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to terminate call.")
 

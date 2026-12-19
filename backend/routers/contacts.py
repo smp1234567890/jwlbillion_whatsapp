@@ -360,11 +360,11 @@ async def import_contacts_csv(
         raise HTTPException(status_code=400, detail="Only .csv files are supported")
 
     MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 Megabytes (supports 100,000+ contacts)
-    content = await file.read()
+    content = await file.read(MAX_FILE_SIZE + 1)
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail=f"File size exceeds 100MB limit (File size: {len(content) / (1024 * 1024):.2f}MB). Please upload a smaller file."
+            detail="File size exceeds 100MB limit. Please upload a smaller file."
         )
 
     try:

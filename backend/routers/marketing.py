@@ -446,11 +446,11 @@ def get_message_logs(
 @router.delete("/api/message-logs")
 def delete_message_logs(
     older_than_days: Optional[int] = None,
-    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
+    current_user: models.User = Depends(auth.require_roles("admin")),
     db: Session = Depends(get_db)
 ):
     """
-    Deletes WhatsApp audit logs:
+    Deletes WhatsApp audit logs (admin only, audit-logged):
     - If older_than_days is provided (e.g. 90, 120, 175): deletes logs older than that threshold.
     - If older_than_days is None: deletes all message logs.
     """
@@ -464,6 +464,12 @@ def delete_message_logs(
         deleted_count = query.delete(synchronize_session=False)
         message = f"Successfully cleared all {deleted_count} message logs."
 
+    db.add(models.AuditEvent(
+        actor_user_id=current_user.id,
+        action="delete_message_logs",
+        target_type="message_logs",
+        metadata_json={"older_than_days": older_than_days, "deleted_count": deleted_count}
+    ))
     db.commit()
     remaining_count = db.query(models.MessageLog).count()
     return {
@@ -476,20 +482,16 @@ def delete_message_logs(
 
 @router.get("/api/message-logs/download")
 def download_message_logs(
-    password: Optional[str] = Query(None, description="Admin account password for step-up verification"),
     reason: Optional[str] = Query("Dashboard Export", description="Business justification for exporting message logs"),
-    two_factor_code: Optional[str] = Query(None, description="2FA OTP code if enabled"),
     format: str = Query("csv"),
     current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     """
     Message Log Export:
-    Protected for admin/manager. If password is provided, verifies step-up auth; otherwise relies on JWT auth.
+    Protected for admin/manager via JWT Bearer auth (credentials never accepted in URL query params).
     Records an immutable AuditEvent.
     """
-    if password:
-        auth.verify_user_stepup_auth(current_user, password, two_factor_code, db)
 
     import csv
     import io
@@ -532,7 +534,11 @@ def download_message_logs(
             }
         )
 
-    # CSV format
+    # CSV format with formula-injection neutralization
+    def _csv_safe(val):
+        s = "" if val is None else str(val)
+        return f"'{s}" if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -542,12 +548,12 @@ def download_message_logs(
     for l in logs:
         writer.writerow([
             l.id,
-            l.sender_user or "System",
-            l.recipient_phone,
-            l.template_name,
-            l.status,
-            l.meta_message_id or "-",
-            l.error_message or "",
+            _csv_safe(l.sender_user or "System"),
+            _csv_safe(l.recipient_phone),
+            _csv_safe(l.template_name),
+            _csv_safe(l.status),
+            _csv_safe(l.meta_message_id or "-"),
+            _csv_safe(l.error_message or ""),
             l.created_at.strftime("%Y-%m-%d %H:%M:%S") if l.created_at else ""
         ])
 

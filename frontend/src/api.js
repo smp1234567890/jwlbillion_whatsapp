@@ -9,9 +9,14 @@ export const isNativePlatform = typeof window !== "undefined" && (
 export const renderProductionUrl = import.meta.env.VITE_API_URL || "";
 
 export function getApiBaseUrl() {
-  return localStorage.getItem("mg_custom_api_url") ||
-    import.meta.env.VITE_API_URL ||
-    (isNativePlatform ? renderProductionUrl : "");
+  if (isNativePlatform) {
+    const customUrl = (localStorage.getItem("mg_custom_api_url") || "").trim();
+    if (customUrl && /^https:\/\//i.test(customUrl)) {
+      return customUrl;
+    }
+    return renderProductionUrl;
+  }
+  return import.meta.env.VITE_API_URL || "";
 }
 
 const api = axios.create({ baseURL: getApiBaseUrl() });

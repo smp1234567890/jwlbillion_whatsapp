@@ -16,6 +16,7 @@ import auth
 import models
 import schemas
 from database import get_db
+from services import pii_service
 
 router = APIRouter(prefix="/api/segments", tags=["Contact Segments"])
 
@@ -234,7 +235,10 @@ def list_segments(
 
     results = []
     for s in segments:
-        count = query_contacts_by_criteria(db, s.criteria or {}).count()
+        count = pii_service.filter_contacts_for_user(
+            query_contacts_by_criteria(db, s.criteria or {}),
+            current_user
+        ).count()
         results.append({
             "id": s.id,
             "name": s.name,
@@ -252,7 +256,7 @@ def list_segments(
 @router.post("", response_model=schemas.ContactSegmentResponse)
 def create_segment(
     payload: schemas.ContactSegmentCreate,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     """
@@ -298,9 +302,13 @@ def get_segment_contacts(
     if not seg:
         raise HTTPException(status_code=404, detail="Segment not found")
 
-    q = query_contacts_by_criteria(db, seg.criteria or {})
+    q = pii_service.filter_contacts_for_user(
+        query_contacts_by_criteria(db, seg.criteria or {}),
+        current_user
+    )
     total = q.count()
     contacts = q.order_by(models.Contact.id.desc()).offset(offset).limit(limit).all()
+    should_mask = current_user.role not in ("admin", "manager")
 
     return {
         "segment_id": seg.id,
@@ -311,8 +319,8 @@ def get_segment_contacts(
             {
                 "id": c.id,
                 "name": c.name or "Unnamed Contact",
-                "phone": c.phone,
-                "email": c.email,
+                "phone": pii_service.mask_phone(c.phone) if should_mask else c.phone,
+                "email": pii_service.mask_email(c.email) if should_mask else c.email,
                 "city": c.city,
                 "tags": c.tags,
                 "total_orders": c.total_orders,
@@ -327,7 +335,7 @@ def get_segment_contacts(
 @router.delete("/{segment_id}")
 def delete_segment(
     segment_id: int,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     """

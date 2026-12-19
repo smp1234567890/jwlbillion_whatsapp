@@ -143,8 +143,13 @@ async def update_whatsapp_profile_photo(
         raise HTTPException(status_code=400, detail="WhatsApp API credentials not configured.")
 
     try:
-        file_bytes = await file.read()
-        mime_type = file.content_type or "image/jpeg"
+        mime_type = (file.content_type or "").split(";")[0].strip().lower()
+        if mime_type not in ("image/jpeg", "image/png"):
+            raise HTTPException(status_code=400, detail="Only JPEG and PNG profile photos are allowed.")
+        max_photo_bytes = 5 * 1024 * 1024
+        file_bytes = await file.read(max_photo_bytes + 1)
+        if len(file_bytes) > max_photo_bytes:
+            raise HTTPException(status_code=413, detail="Profile photo exceeds 5 MB limit.")
         file_length = len(file_bytes)
 
         # 1. Create upload session on App
@@ -156,7 +161,8 @@ async def update_whatsapp_profile_photo(
         }
         create_resp = httpx.post(create_url, headers=headers, params=params, timeout=config.HTTP_TIMEOUT_SECONDS)
         if create_resp.status_code not in [200, 201]:
-            raise HTTPException(status_code=400, detail=f"Failed to start upload session with Meta: {create_resp.text}")
+            logger.error(f"Meta upload session error: {create_resp.status_code} {create_resp.text}")
+            raise HTTPException(status_code=400, detail="Failed to start upload session with Meta.")
         
         upload_id = create_resp.json().get("id")
 
@@ -169,7 +175,8 @@ async def update_whatsapp_profile_photo(
         }
         bin_resp = httpx.post(bin_url, headers=bin_headers, content=file_bytes, timeout=config.HTTP_TIMEOUT_SECONDS)
         if bin_resp.status_code not in [200, 201]:
-            raise HTTPException(status_code=400, detail=f"Failed to upload photo bytes to Meta: {bin_resp.text}")
+            logger.error(f"Meta photo byte upload error: {bin_resp.status_code} {bin_resp.text}")
+            raise HTTPException(status_code=400, detail="Failed to upload photo bytes to Meta.")
 
         photo_handle = bin_resp.json().get("h")
         if not photo_handle:
@@ -186,12 +193,13 @@ async def update_whatsapp_profile_photo(
         if attach_resp.status_code in [200, 201]:
             return {"status": "success", "message": "Profile picture successfully updated on WhatsApp."}
         else:
-            raise HTTPException(status_code=attach_resp.status_code, detail=f"Meta photo attach error: {attach_resp.text}")
+            logger.error(f"Meta photo attach error: {attach_resp.status_code} {attach_resp.text}")
+            raise HTTPException(status_code=attach_resp.status_code, detail="Failed to attach profile picture on Meta.")
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error uploading profile photo: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to upload profile photo.")
 
 
 @router.get("/api/settings")
@@ -300,7 +308,7 @@ def get_quick_replies(
 @router.put("/api/quick-replies")
 async def save_quick_replies(
     request: Request,
-    current_user: models.User = Depends(auth.require_roles("admin", "manager", "agent")),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     import json
@@ -317,7 +325,11 @@ async def save_quick_replies(
     else:
         payload = []
 
+    if not isinstance(payload, list) or len(payload) > 50:
+        raise HTTPException(status_code=400, detail="Quick replies must be a list of at most 50 entries.")
     data_str = json.dumps(payload)
+    if len(data_str.encode("utf-8")) > 50 * 1024:
+        raise HTTPException(status_code=413, detail="Quick replies payload exceeds 50 KB limit.")
     setting = db.query(models.SystemSetting).filter(models.SystemSetting.key == "quick_replies_json").first()
     if not setting:
         setting = models.SystemSetting(key="quick_replies_json", value=data_str)
@@ -417,7 +429,7 @@ def complete_whatsapp_embedded_signup(
             logger.error(f"[Embedded Signup] Token exchange failed: {token_resp.status_code}")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Meta token exchange failed: {token_resp.text}"
+                detail="Meta token exchange failed."
             )
         token_data = token_resp.json()
         access_token = token_data.get("access_token")

@@ -311,16 +311,10 @@ def send_whatsapp_template(
                 path_or_url = media_info.get("url")
                 if not path_or_url:
                     return None
-                # Check if it points to a local file in uploads/
-                local_fpath = None
-                if config.BACKEND_PUBLIC_URL and path_or_url.startswith(f"{config.BACKEND_PUBLIC_URL}/uploads/"):
-                    local_fpath = os.path.join("uploads", path_or_url.split("/uploads/")[-1])
-                elif path_or_url.startswith("/uploads/"):
-                    local_fpath = os.path.join("uploads", path_or_url[len("/uploads/"):])
-                elif os.path.exists(path_or_url):
-                    local_fpath = path_or_url
+                # Check strictly within local uploads/ directory
+                local_fpath = _safe_upload_path(path_or_url)
 
-                if local_fpath and os.path.exists(local_fpath):
+                if local_fpath:
                     try:
                         with open(local_fpath, "rb") as f_in:
                             b = f_in.read()
@@ -441,16 +435,10 @@ def send_whatsapp_template(
 
                 # Card Header Media
                 img_param = {}
-                # Resolve local file if possible to get media id or use URL link
-                local_rel = None
-                if config.BACKEND_PUBLIC_URL and c_url.startswith(f"{config.BACKEND_PUBLIC_URL}/uploads/"):
-                    local_rel = os.path.join("uploads", c_url.split("/uploads/")[-1])
-                elif c_url.startswith("/uploads/"):
-                    local_rel = os.path.join("uploads", c_url[len("/uploads/"):])
-                elif os.path.exists(c_url):
-                    local_rel = c_url
+                # Resolve local file strictly inside uploads/ to get media id or use URL link
+                local_rel = _safe_upload_path(c_url)
 
-                if local_rel and os.path.exists(local_rel):
+                if local_rel:
                     try:
                         with open(local_rel, "rb") as f_in:
                             b = f_in.read()
@@ -704,9 +692,9 @@ def create_meta_template(
             # Handle sample handle
             c_handle = card.get("header_handle")
             if not c_handle and card.get("header_url"):
-                # If local file exists, attempt auto-uploading to obtain handle
-                local_rel = card.get("header_url").lstrip("/")
-                if os.path.exists(local_rel):
+                # Only allow auto-uploading files strictly inside local uploads/
+                local_rel = _safe_upload_path(card.get("header_url"))
+                if local_rel:
                     try:
                         with open(local_rel, "rb") as f_img:
                             f_bytes = f_img.read()
@@ -1103,6 +1091,26 @@ def upload_template_sample_to_meta(file_bytes: bytes, mime_type: str, filename: 
         return {"status": "error", "error": str(e)}
 
 
+def _safe_upload_path(path_or_url: Optional[str]) -> Optional[str]:
+    """Resolves a local upload path strictly inside ./uploads to prevent arbitrary file read."""
+    if not path_or_url:
+        return None
+    raw = str(path_or_url).strip()
+    if config.BACKEND_PUBLIC_URL and raw.startswith(f"{config.BACKEND_PUBLIC_URL}/uploads/"):
+        rel = raw.split("/uploads/", 1)[-1]
+    elif raw.startswith("/uploads/"):
+        rel = raw[len("/uploads/"):]
+    elif raw.startswith("uploads/"):
+        rel = raw[len("uploads/"):]
+    else:
+        return None
+    uploads_root = os.path.realpath("uploads")
+    candidate = os.path.realpath(os.path.join(uploads_root, rel))
+    if not candidate.startswith(uploads_root + os.sep):
+        return None
+    return candidate if os.path.isfile(candidate) else None
+
+
 def upload_media_to_meta(
     file_bytes: bytes,
     mime_type: str,
@@ -1337,9 +1345,20 @@ def download_meta_media(media_id: str, output_dir: str = "uploads") -> Optional[
                 logger.error(f"[Media Download] Failed to download binary for {media_id}: {dl_resp.status_code}")
                 return None
 
+            max_download_bytes = 25 * 1024 * 1024
+            if len(dl_resp.content) > max_download_bytes:
+                logger.warning(f"[Media Download] Rejected oversized media {media_id}: {len(dl_resp.content)} bytes")
+                return None
+
             os.makedirs(output_dir, exist_ok=True)
             import mimetypes
             clean_mime = mime_type.split(";")[0].strip().lower()
+            safe_exts = {
+                ".jpg", ".jpeg", ".png", ".webp", ".gif",
+                ".mp4", ".3gp", ".mov",
+                ".ogg", ".opus", ".mp3", ".m4a", ".wav", ".aac", ".amr",
+                ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt", ".bin",
+            }
             if "audio/ogg" in clean_mime or "audio/opus" in clean_mime or "audio/ogg" in mime_type.lower():
                 ext = ".ogg"
             elif "audio/mp4" in clean_mime or "audio/aac" in clean_mime:
@@ -1347,10 +1366,13 @@ def download_meta_media(media_id: str, output_dir: str = "uploads") -> Optional[
             elif "audio/mpeg" in clean_mime or "audio/mp3" in clean_mime:
                 ext = ".mp3"
             else:
-                ext = mimetypes.guess_extension(clean_mime) or mimetypes.guess_extension(mime_type) or ".bin"
+                ext = mimetypes.guess_extension(clean_mime) or ".bin"
             if ext == ".jpe":
                 ext = ".jpg"
-            saved_filename = f"{media_id}{ext}"
+            if ext not in safe_exts:
+                ext = ".bin"
+            safe_media_id = re.sub(r"[^A-Za-z0-9_-]", "", str(media_id))[:64] or "media"
+            saved_filename = f"{safe_media_id}{ext}"
             saved_path = os.path.join(output_dir, saved_filename)
 
             with open(saved_path, "wb") as f:

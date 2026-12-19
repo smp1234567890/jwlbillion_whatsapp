@@ -378,9 +378,9 @@ def delete_template(
 
     if waba_id and access_token:
         try:
-            url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{waba_id}/message_templates?name={tmpl_name}"
+            url = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}/{waba_id}/message_templates"
             headers = {"Authorization": f"Bearer {access_token}"}
-            del_resp = httpx.delete(url, headers=headers, timeout=config.HTTP_TIMEOUT_SECONDS)
+            del_resp = httpx.delete(url, headers=headers, params={"name": tmpl_name}, timeout=config.HTTP_TIMEOUT_SECONDS)
             if del_resp.status_code == 200:
                 meta_deleted = True
             else:

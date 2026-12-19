@@ -25,7 +25,8 @@ def send_support_escalation_email(
     smtp_user = getattr(config, "SMTP_USER", None) or getattr(config, "EMAIL_HOST_USER", None)
     smtp_pass = getattr(config, "SMTP_PASSWORD", None) or getattr(config, "EMAIL_HOST_PASSWORD", None)
 
-    subject = f"[Customer Support Escalation] WhatsApp Inquiry from {customer_name or customer_phone}"
+    safe_label = (customer_name or customer_phone or "").replace("\r", " ").replace("\n", " ").strip()[:120]
+    subject = f"[Customer Support Escalation] WhatsApp Inquiry from {safe_label}"
     
     body = f"""Hello Support Team,
 

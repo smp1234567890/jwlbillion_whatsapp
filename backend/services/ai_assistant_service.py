@@ -1402,13 +1402,11 @@ def generate_qwen_reply(
             )
             if last_img_msg and last_img_msg.media_url and any(last_img_msg.media_url.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"]):
                 # Resolve local file path
-                rel_path = last_img_msg.media_url.lstrip("/")
+                safe_fname = os.path.basename(last_img_msg.media_url)
                 candidates = [
-                    os.path.join("uploads", os.path.basename(rel_path)),
-                    os.path.join("backend", "uploads", os.path.basename(rel_path)),
-                    os.path.join("/app/uploads", os.path.basename(rel_path)),
-                    rel_path,
-                    os.path.join("backend", rel_path)
+                    os.path.join("uploads", safe_fname),
+                    os.path.join("backend", "uploads", safe_fname),
+                    os.path.join("/app/uploads", safe_fname),
                 ]
                 for cpath in candidates:
                     if os.path.isfile(cpath):
