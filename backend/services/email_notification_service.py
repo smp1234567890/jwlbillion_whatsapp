@@ -7,7 +7,7 @@ import config
 
 logger = logging.getLogger("email_service")
 
-SUPPORT_RECIPIENTS = ["ansbillion@gmail.com", "jwlbillion@gmail.com"]
+SUPPORT_RECIPIENTS = list(getattr(config, "SUPPORT_NOTIFICATION_EMAILS", []))
 
 def send_support_escalation_email(
     customer_phone: str,
@@ -43,7 +43,8 @@ Customer Details:
     if chat_history:
         body += f"\nRecent WhatsApp Conversation:\n{'-'*40}\n{chat_history}\n{'-'*40}\n"
 
-    body += "\nPlease review the Live Chat inbox on Scalifts CRM (https://jwlbillion.vercel.app) to respond to the customer."
+    crm_url = getattr(config, "TRACKING_BASE_URL", "")
+    body += f"\nPlease review the Live Chat inbox on Scalifts CRM ({crm_url}) to respond to the customer." if crm_url else "\nPlease review the Live Chat inbox on Scalifts CRM to respond to the customer."
 
     # If SMTP credentials are not configured, log clearly and return False gracefully
     if not smtp_user or not smtp_pass:

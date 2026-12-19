@@ -13,7 +13,7 @@ import re
 from typing import Optional
 import config
 
-TRACKING_BASE_URL = getattr(config, "TRACKING_BASE_URL", "https://jwlbillion.vercel.app")
+TRACKING_BASE_URL = getattr(config, "TRACKING_BASE_URL", "").rstrip("/")
 
 
 def build_tracked_url(
@@ -59,7 +59,8 @@ def _decode_legacy_sslip_url(match) -> str:
             return decoded if "utm_source=" in decoded else f"{decoded.rstrip('.,;:!?')}{sep}utm_source=wa"
     except Exception:
         pass
-    return "https://jwlbillion.com?utm_source=wa"
+    public_domain = getattr(config, "SHOPIFY_PUBLIC_DOMAIN", "")
+    return f"https://{public_domain}?utm_source=wa" if public_domain else ""
 
 
 def rewrite_text_links(

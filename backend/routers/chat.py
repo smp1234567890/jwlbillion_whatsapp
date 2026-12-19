@@ -57,15 +57,19 @@ def list_conversations(
     if unread_only:
         where_clauses.append("COALESCE(u.unread_count, 0) > 0")
 
-    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
+    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
 
     inner_where = ""
     if support_only:
         # Filter inner messages so that customer thread returns their latest support message,
         # or threads that had interactions on the support channel
-        inner_where = "WHERE (channel = 'support' OR customer_phone = :support_phone)"
-        where_clauses.append("(lm.channel = 'support' OR lm.customer_phone = :support_phone)")
-        params["support_phone"] = support_phone_clean
+        if support_phone_clean:
+            inner_where = "WHERE (channel = 'support' OR customer_phone = :support_phone)"
+            where_clauses.append("(lm.channel = 'support' OR lm.customer_phone = :support_phone)")
+            params["support_phone"] = support_phone_clean
+        else:
+            inner_where = "WHERE channel = 'support'"
+            where_clauses.append("lm.channel = 'support'")
     else:
         # Regular marketing live chat inbox excludes customer support and social channels (fb, ig)
         inner_where = "WHERE (channel IS NULL OR channel != 'support')"
@@ -514,13 +518,13 @@ def send_agent_reply(
         )
 
         # Determine if this message is routed to/from the dedicated Support number
-        support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
+        support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
         
         # Check if destination phone is support OR if channel is explicitly 'support' OR if latest message in thread was support
         latest_thread_msg = db.query(models.ChatMessage).filter(models.ChatMessage.customer_phone == clean_phone).order_by(models.ChatMessage.id.desc()).first()
         is_support_chat = (
             payload.channel == "support" or
-            clean_phone == support_phone_clean or
+            (bool(support_phone_clean) and clean_phone == support_phone_clean) or
             (latest_thread_msg and getattr(latest_thread_msg, "channel", None) == "support")
         )
 
@@ -664,11 +668,11 @@ async def send_chat_media_message(
     )
 
     # Determine if this message is routed to/from the dedicated Support number
-    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
+    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
     latest_thread_msg = db.query(models.ChatMessage).filter(models.ChatMessage.customer_phone == clean_phone).order_by(models.ChatMessage.id.desc()).first()
     is_support_chat = (
         channel == "support" or
-        clean_phone == support_phone_clean or
+        (bool(support_phone_clean) and clean_phone == support_phone_clean) or
         (latest_thread_msg and getattr(latest_thread_msg, "channel", None) == "support")
     )
 
@@ -851,8 +855,8 @@ def react_to_chat_message(
     # If the message has an active WhatsApp wamid, send reaction to Meta API
     meta_result = None
     if msg.meta_message_id:
-        support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
-        is_support_chat = (msg.customer_phone == support_phone_clean)
+        support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
+        is_support_chat = bool(support_phone_clean) and (msg.customer_phone == support_phone_clean)
         active_token = config.SUPPORT_WHATSAPP_API_TOKEN if (is_support_chat and config.SUPPORT_WHATSAPP_API_TOKEN) else config.WHATSAPP_API_TOKEN
         active_phone_id = config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID if (is_support_chat and config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID) else config.WHATSAPP_PHONE_NUMBER_ID
         try:

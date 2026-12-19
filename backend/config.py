@@ -44,12 +44,14 @@ META_APP_SECRET = os.getenv("META_APP_SECRET", "")
 # Meta Inbound Webhook Verify Token
 WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
 
-# Facebook Page & Messenger Configuration
-FACEBOOK_PAGE_ID = os.getenv("FACEBOOK_PAGE_ID", "1193304047210461")
+# Facebook Page / Instagram / Messenger Configuration
+FACEBOOK_PAGE_ID = os.getenv("FACEBOOK_PAGE_ID", "")
+INSTAGRAM_ACCOUNT_ID = os.getenv("INSTAGRAM_ACCOUNT_ID", "")
 FACEBOOK_PAGE_ACCESS_TOKEN = os.getenv("FACEBOOK_PAGE_ACCESS_TOKEN", "")
 
-# Smart Link Tracking Domain (Vercel Frontend URL)
-TRACKING_BASE_URL = os.getenv("TRACKING_BASE_URL", "https://jwlbillion.vercel.app").rstrip("/")
+# Smart Link Tracking Domain (Frontend URL) & Public Backend URL
+TRACKING_BASE_URL = os.getenv("TRACKING_BASE_URL", "").rstrip("/")
+BACKEND_PUBLIC_URL = os.getenv("BACKEND_PUBLIC_URL", "").rstrip("/")
 
 # Email / SMTP Configuration for Support Escalation
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
@@ -57,7 +59,7 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SUPPORT_NOTIFICATION_EMAILS = [
-    e.strip() for e in os.getenv("SUPPORT_NOTIFICATION_EMAILS", "ansbillion@gmail.com,jwlbillion@gmail.com").split(",") if e.strip()
+    e.strip() for e in os.getenv("SUPPORT_NOTIFICATION_EMAILS", "").split(",") if e.strip()
 ]
 
 # ── Business Logic Limits & Constants ──
@@ -128,15 +130,15 @@ WHATSAPP_API_TOKEN = os.getenv("WHATSAPP_API_TOKEN", "")
 WHATSAPP_WEBHOOK_URL = os.getenv("WHATSAPP_WEBHOOK_URL", "")
 
 # ── Support Dedicated WhatsApp Cloud API Credentials ──
-SUPPORT_WHATSAPP_PHONE = os.getenv("SUPPORT_WHATSAPP_PHONE", "+91 8780001820")
-SUPPORT_WHATSAPP_PHONE_NUMBER_ID = os.getenv("SUPPORT_WHATSAPP_PHONE_NUMBER_ID", "1537463196107195")
-SUPPORT_WHATSAPP_BUSINESS_ACCOUNT_ID = os.getenv("SUPPORT_WHATSAPP_BUSINESS_ACCOUNT_ID", "1163131252775733")
+SUPPORT_WHATSAPP_PHONE = os.getenv("SUPPORT_WHATSAPP_PHONE", "")
+SUPPORT_WHATSAPP_PHONE_NUMBER_ID = os.getenv("SUPPORT_WHATSAPP_PHONE_NUMBER_ID", "")
+SUPPORT_WHATSAPP_BUSINESS_ACCOUNT_ID = os.getenv("SUPPORT_WHATSAPP_BUSINESS_ACCOUNT_ID", "")
 SUPPORT_WHATSAPP_API_TOKEN = os.getenv("SUPPORT_WHATSAPP_API_TOKEN") or WHATSAPP_API_TOKEN
 
 META_GRAPH_BASE_URL = os.getenv("META_GRAPH_BASE_URL", "https://graph.facebook.com").rstrip("/")
 META_GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v22.0")
-META_APP_ID = os.getenv("META_APP_ID", "1128037383522327")
-META_EMBEDDED_SIGNUP_CONFIG_ID = os.getenv("META_EMBEDDED_SIGNUP_CONFIG_ID", "2118360062198977")
+META_APP_ID = os.getenv("META_APP_ID", "")
+META_EMBEDDED_SIGNUP_CONFIG_ID = os.getenv("META_EMBEDDED_SIGNUP_CONFIG_ID", "")
 
 # ── Store Integration & Feeds ──
 STORE_INACTIVE_FEED_URL = os.getenv("STORE_INACTIVE_FEED_URL", "")
@@ -157,15 +159,12 @@ INTEGRATION_ALLOWED_HOSTS_RAW = os.getenv("INTEGRATION_ALLOWED_HOSTS", "")
 INTEGRATION_ALLOWED_HOSTS = [
     h.strip().lower() for h in INTEGRATION_ALLOWED_HOSTS_RAW.split(",") if h.strip()
 ]
-NEODOVE_LEAD_WEBHOOK_URL = os.getenv(
-    "NEODOVE_LEAD_WEBHOOK_URL",
-    "https://d7f9432d-67a4-4897-95ea-d59e92b2df94.neodove.com/integration/custom/af2944a0-ebd9-490b-97e2-4625e4658bd5/leads"
-).strip()
+NEODOVE_LEAD_WEBHOOK_URL = os.getenv("NEODOVE_LEAD_WEBHOOK_URL", "").strip()
 
 
 # ── Shopify Configuration ──
 SHOPIFY_STORE_DOMAIN = os.getenv("SHOPIFY_STORE_DOMAIN", "").strip()
-SHOPIFY_PUBLIC_DOMAIN = os.getenv("SHOPIFY_PUBLIC_DOMAIN", "jwlbillion.com").strip()
+SHOPIFY_PUBLIC_DOMAIN = os.getenv("SHOPIFY_PUBLIC_DOMAIN", "").strip()
 SHOPIFY_CLIENT_ID = os.getenv("SHOPIFY_CLIENT_ID", "").strip()
 SHOPIFY_CLIENT_SECRET = os.getenv("SHOPIFY_CLIENT_SECRET", "").strip()
 SHOPIFY_ACCESS_TOKEN = os.getenv("SHOPIFY_ACCESS_TOKEN", "").strip()

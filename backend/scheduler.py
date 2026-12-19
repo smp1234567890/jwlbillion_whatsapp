@@ -557,8 +557,8 @@ def execute_campaign_broadcast(campaign_id: int, recipient_phones: list = None):
                     if not campaign_header_media:
                         if tmpl.header_text and (tmpl.header_text.startswith("http") or tmpl.header_text.startswith("/uploads/")):
                             m_url = tmpl.header_text
-                            if m_url.startswith("/uploads/"):
-                                m_url = f"https://130-210-23-25.sslip.io{m_url}"
+                            if m_url.startswith("/uploads/") and config.BACKEND_PUBLIC_URL:
+                                m_url = f"{config.BACKEND_PUBLIC_URL}{m_url}"
                             campaign_header_media = {"url": m_url}
                         else:
                             h_map = (tmpl.variable_mappings or {}).get("header")
@@ -567,8 +567,8 @@ def execute_campaign_broadcast(campaign_id: int, recipient_phones: list = None):
                                 m_val = h_map.get("value")
                                 if m_type == "static" and m_val:
                                     m_url = str(m_val)
-                                    if m_url.startswith("/uploads/"):
-                                        m_url = f"https://130-210-23-25.sslip.io{m_url}"
+                                    if m_url.startswith("/uploads/") and config.BACKEND_PUBLIC_URL:
+                                        m_url = f"{config.BACKEND_PUBLIC_URL}{m_url}"
                                     campaign_header_media = {"url": m_url}
 
                     if not campaign_header_media and tmpl.sample_values:

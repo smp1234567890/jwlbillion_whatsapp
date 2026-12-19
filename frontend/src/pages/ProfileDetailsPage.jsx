@@ -41,8 +41,8 @@ export default function ProfileDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [profile, setProfile] = useState({
-    verified_name: "JWL Billion",
-    display_phone_number: "+91 88660 22206",
+    verified_name: "",
+    display_phone_number: "",
     quality_rating: "GREEN",
     code_verification_status: "VERIFIED",
     about: "",

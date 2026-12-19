@@ -16,6 +16,7 @@ from typing import Optional, Tuple, List, Dict, Any
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 
+import config
 import models
 from services.shopify_service import (
     find_order_by_name_or_id,
@@ -927,37 +928,37 @@ def handle_inbound_auto_reply(
                     "title": "Ruby Elegance Gold-Plated Jewelry Set",
                     "price": 750,
                     "url": "https://jwlbillion.com/products/ruby-elegance-gold-plated-jewelry-set",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_1_ruby.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_1_ruby.jpg"
                 },
                 {
                     "title": "Royal Pearl Radiance Double-Layer Necklace & Crystal Drop Earrings Set",
                     "price": 1499,
                     "url": "https://jwlbillion.com/products/royal-pearl-radiance-double-layer-necklace-crystal-drop-earrings-set-for-women-elegant-wedding-party-jewellery",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_2_royal_pearl.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_2_royal_pearl.jpg"
                 },
                 {
                     "title": "Elegant Multi-Layer Pearl Jewellery Set for Women",
                     "price": 1499,
                     "url": "https://jwlbillion.com/products/elegant-multi-layer-pearl-bracelet-for-women-gold-tone-floral-statement-jewellery",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_3_multi_pearl.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_3_multi_pearl.jpg"
                 },
                 {
                     "title": "Elegant Gold-Toned Multicolour Stone-Studded Necklace & Earrings",
                     "price": 499,
                     "url": "https://jwlbillion.com/products/elegant-gold-toned-multicolour-stone-studded-necklace-earrings",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_multicolour_model_5.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_multicolour_model_5.jpg"
                 },
                 {
                     "title": "Royal Pearl Radiance Wedding & Party Jewellery Set",
                     "price": 1499,
                     "url": "https://jwlbillion.com/products/royal-pearl-radiance-double-layer-necklace-crystal-drop-earrings-set-for-women-elegant-wedding-party-jewellery",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_2_royal_pearl.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_2_royal_pearl.jpg"
                 },
                 {
                     "title": "Silver Tone Blue Crystal Necklace & Bracelet Jewellery Set",
                     "price": 3099,
                     "url": "https://jwlbillion.com/products/silver-tone-blue-crystal-necklace-bracelet-jewellery-set",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/pendant_6_blue_crystal.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/pendant_6_blue_crystal.jpg"
                 }
             ]
 
@@ -994,25 +995,25 @@ def handle_inbound_auto_reply(
                     "title": "White Gold Block Bracelet",
                     "price": 570,
                     "url": "https://jwlbillion.com/products/07",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/bestseller_1_bracelet.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/bestseller_1_bracelet.jpg"
                 },
                 {
                     "title": "Gold Crystal Huggie Hoop Earrings",
                     "price": 390,
                     "url": "https://jwlbillion.com/products/gold-crystal-huggie-hoop-earrings",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/bestseller_2_earrings.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/bestseller_2_earrings.jpg"
                 },
                 {
                     "title": "Gold & Silver Designer Textured Kada",
                     "price": 570,
                     "url": "https://jwlbillion.com/products/gold-silver-designer-textured-kada",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/bestseller_3_kada.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/bestseller_3_kada.jpg"
                 },
                 {
                     "title": "Two-Tone Gold & Silver Men’s Kada",
                     "price": 370,
                     "url": "https://jwlbillion.com/products/two-tone-gold-silver-men-s-kada",
-                    "image_url": "https://130-210-23-25.sslip.io/uploads/bestseller_4_twotone_kada.jpg"
+                    "image_url": f"{config.BACKEND_PUBLIC_URL}/uploads/bestseller_4_twotone_kada.jpg"
                 }
             ]
 

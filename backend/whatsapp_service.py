@@ -301,8 +301,8 @@ def send_whatsapp_template(
             header_param = None
             raw_url = media_info.get("url")
             # Automatically prefix relative server upload paths with the public server domain
-            if raw_url and raw_url.startswith("/uploads/"):
-                raw_url = f"https://130-210-23-25.sslip.io{raw_url}"
+            if raw_url and raw_url.startswith("/uploads/") and config.BACKEND_PUBLIC_URL:
+                raw_url = f"{config.BACKEND_PUBLIC_URL}{raw_url}"
 
             # Helper to get or upload Meta media_id if an upload path or raw_url is provided
             def _resolve_meta_id(mime: str, default_name: str) -> Optional[str]:
@@ -313,7 +313,7 @@ def send_whatsapp_template(
                     return None
                 # Check if it points to a local file in uploads/
                 local_fpath = None
-                if path_or_url.startswith("https://130-210-23-25.sslip.io/uploads/"):
+                if config.BACKEND_PUBLIC_URL and path_or_url.startswith(f"{config.BACKEND_PUBLIC_URL}/uploads/"):
                     local_fpath = os.path.join("uploads", path_or_url.split("/uploads/")[-1])
                 elif path_or_url.startswith("/uploads/"):
                     local_fpath = os.path.join("uploads", path_or_url[len("/uploads/"):])
@@ -436,14 +436,14 @@ def send_whatsapp_template(
             for c_idx, card_def in enumerate(carousel_cards_spec[:10]):
                 card_components = []
                 c_url = card_def.get("header_url") or ""
-                if c_url.startswith("/uploads/"):
-                    c_url = f"https://130-210-23-25.sslip.io{c_url}"
+                if c_url.startswith("/uploads/") and config.BACKEND_PUBLIC_URL:
+                    c_url = f"{config.BACKEND_PUBLIC_URL}{c_url}"
 
                 # Card Header Media
                 img_param = {}
                 # Resolve local file if possible to get media id or use URL link
                 local_rel = None
-                if c_url.startswith("https://130-210-23-25.sslip.io/uploads/"):
+                if config.BACKEND_PUBLIC_URL and c_url.startswith(f"{config.BACKEND_PUBLIC_URL}/uploads/"):
                     local_rel = os.path.join("uploads", c_url.split("/uploads/")[-1])
                 elif c_url.startswith("/uploads/"):
                     local_rel = os.path.join("uploads", c_url[len("/uploads/"):])

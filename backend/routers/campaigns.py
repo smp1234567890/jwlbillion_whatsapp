@@ -332,8 +332,8 @@ def send_test_campaign_message(
     if not header_media and tmpl:
         if tmpl.header_text and (tmpl.header_text.startswith("http") or tmpl.header_text.startswith("/uploads/")):
             media_url = tmpl.header_text
-            if media_url.startswith("/uploads/"):
-                media_url = f"https://130-210-23-25.sslip.io{media_url}"
+            if media_url.startswith("/uploads/") and config.BACKEND_PUBLIC_URL:
+                media_url = f"{config.BACKEND_PUBLIC_URL}{media_url}"
             header_media = {"url": media_url}
         elif isinstance(tmpl.variable_mappings, dict) and tmpl.variable_mappings.get("header"):
             h_map = tmpl.variable_mappings["header"]

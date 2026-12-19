@@ -116,9 +116,17 @@ export default function SettingsPage({
   };
 
   const handleConnectCoexistence = async () => {
-    const appId = coexistenceInfo?.meta_app_id || "1128037383522327";
-    const configId = coexistenceInfo?.config_id || "2118360062198977";
+    const appId = coexistenceInfo?.meta_app_id;
+    const configId = coexistenceInfo?.config_id;
     const graphVersion = coexistenceInfo?.graph_version || "v22.0";
+
+    if (!appId || !configId) {
+      setCoexistenceMessage({
+        type: "error",
+        text: "Meta App ID or Embedded Signup Config ID is not configured on the server."
+      });
+      return;
+    }
 
     setConnectingCoexistence(true);
     setCoexistenceMessage(null);
@@ -368,7 +376,7 @@ export default function SettingsPage({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                       <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
                         <span className="text-gray-400 block">Config ID</span>
-                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "2118360062198977"}</span>
+                        <span className="font-mono font-semibold text-gray-800">{coexistenceInfo?.config_id || "—"}</span>
                       </div>
                       <div className="bg-white px-3 py-2 rounded-lg border border-gray-200">
                         <span className="text-gray-400 block">Coexistence WABA ID</span>

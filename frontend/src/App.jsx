@@ -403,8 +403,8 @@ export default function App() {
   const lastKnownIncomingSignatureRef = useRef(null);
   const isInitialConversationsLoadRef = useRef(true);
 
-  // Dedicated Support Chat States (+91 87800 01820)
-  const SUPPORT_PHONE_NUMBER = "+918780001820";
+  // Dedicated Support Chat States (loaded from backend env config)
+  const [supportPhoneNumber, setSupportPhoneNumber] = useState("");
   const [supportConversations, setSupportConversations] = useState([]);
   const [selectedSupportPhone, setSelectedSupportPhone] = useState("");
   const [supportMessages, setSupportMessages] = useState([]);
@@ -1423,7 +1423,7 @@ export default function App() {
   const handleSendSupportMessage = async (e, textToSend) => {
     e?.preventDefault();
     const rawText = typeof textToSend === "string" ? textToSend : supportReplyText;
-    const recipientPhone = selectedSupportPhone || SUPPORT_PHONE_NUMBER;
+    const recipientPhone = selectedSupportPhone || supportPhoneNumber;
     if (!rawText.trim() || supportSending || !recipientPhone) return;
 
     const messageText = rawText.trim();
@@ -1467,7 +1467,7 @@ export default function App() {
   };
 
   const handleSendSupportMedia = async ({ file, mediaType, caption }) => {
-    const recipientPhone = selectedSupportPhone || SUPPORT_PHONE_NUMBER;
+    const recipientPhone = selectedSupportPhone || supportPhoneNumber;
     if (!file || supportSending || !recipientPhone) return;
 
     setSupportSending(true);
@@ -1982,6 +1982,16 @@ export default function App() {
   useEffect(() => {
     if (token) {
       fetchData();
+      axios
+        .get("/api/settings/whatsapp/coexistence", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        .then((res) => {
+          if (res.data?.support_phone) {
+            setSupportPhoneNumber(res.data.support_phone);
+          }
+        })
+        .catch(() => {});
     }
   }, [token]);
 
@@ -2879,7 +2889,7 @@ export default function App() {
                     : activeTab === "lead_report"
                     ? "Lead Interest & Calling Report"
                     : activeTab === "support_chat"
-                    ? "Support Chat (+91 87800 01820)"
+                    ? (supportPhoneNumber ? `Support Chat (${supportPhoneNumber})` : "Support Chat")
                     : activeTab === "chat_analytics"
                     ? "Live Chat / Inbox Analytics"
                     : activeTab === "product_analysis"

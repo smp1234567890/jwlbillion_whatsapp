@@ -6,11 +6,7 @@ import config
 
 logger = logging.getLogger("external_lead_service")
 
-NEODOVE_WEBHOOK_URL = getattr(
-    config,
-    "NEODOVE_LEAD_WEBHOOK_URL",
-    "https://d7f9432d-67a4-4897-95ea-d59e92b2df94.neodove.com/integration/custom/af2944a0-ebd9-490b-97e2-4625e4658bd5/leads"
-)
+NEODOVE_WEBHOOK_URL = getattr(config, "NEODOVE_LEAD_WEBHOOK_URL", "")
 
 def format_10_digit_phone(phone: Optional[str]) -> Optional[str]:
     """

@@ -406,7 +406,7 @@ export default function LiveChatPage({
       });
       await pc.setLocalDescription(offer);
 
-      setCallStatusMsg("Dialing customer on WhatsApp (+91 88660 22206)...");
+      setCallStatusMsg("Dialing customer on WhatsApp...");
       const res = await api.post("/api/calls/initiate", {
         customer_phone: selectedChatPhone,
         sdp_offer: offer.sdp
@@ -1752,7 +1752,7 @@ export default function LiveChatPage({
             </div>
 
             <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-xl p-3.5 text-xs text-emerald-900 leading-relaxed">
-              Calls placed here will ring directly on the customer's WhatsApp application from your verified WhatsApp business profile (<strong>+91 88660 22206</strong>).
+              Calls placed here will ring directly on the customer's WhatsApp application from your verified WhatsApp business profile.
             </div>
 
             {callPermStatus === "granted" ? (

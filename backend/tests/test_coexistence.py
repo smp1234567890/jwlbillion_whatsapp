@@ -20,7 +20,9 @@ def _post_meta_webhook(client, payload):
     )
 
 
-def test_smb_message_echoes_and_dedup(client, db):
+def test_smb_message_echoes_and_dedup(client, db, monkeypatch):
+    monkeypatch.setattr(config, "SUPPORT_WHATSAPP_PHONE", "+918780001820")
+    monkeypatch.setattr(config, "SUPPORT_WHATSAPP_PHONE_NUMBER_ID", "1537463196107195")
     echo_id = "wamid.COEXIST_ECHO_001"
     payload = {
         "entry": [
@@ -67,7 +69,9 @@ def test_smb_message_echoes_and_dedup(client, db):
     assert db.query(models.ChatMessage).filter(models.ChatMessage.meta_message_id == echo_id).count() == 1
 
 
-def test_coexistence_history_and_state_sync(client, db):
+def test_coexistence_history_and_state_sync(client, db, monkeypatch):
+    monkeypatch.setattr(config, "SUPPORT_WHATSAPP_PHONE", "+918780001820")
+    monkeypatch.setattr(config, "SUPPORT_WHATSAPP_PHONE_NUMBER_ID", "1537463196107195")
     hist_out_id = "wamid.HIST_OUT_001"
     hist_in_id = "wamid.HIST_IN_002"
     payload = {
@@ -146,6 +150,7 @@ def test_coexistence_history_and_state_sync(client, db):
 
 def test_embedded_signup_settings_and_token_exchange(client, db, auth_headers, monkeypatch):
     monkeypatch.setattr(config, "META_APP_ID", "1128037383522327")
+    monkeypatch.setattr(config, "META_EMBEDDED_SIGNUP_CONFIG_ID", "2118360062198977")
     monkeypatch.setattr(config, "META_APP_SECRET", "test_meta_app_secret_1234")
 
     class _FakeResp:

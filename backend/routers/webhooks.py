@@ -1071,13 +1071,13 @@ def _resolve_whatsapp_channel(value: dict, phone_for_match: str = "") -> str:
     metadata_info = value.get("metadata", {}) or {}
     metadata_phone = metadata_info.get("display_phone_number", "")
     metadata_phone_id = str(metadata_info.get("phone_number_id", ""))
-    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
-    support_id = str(config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID or "1537463196107195")
+    support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
+    support_id = str(config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID or "")
 
     is_support = (
-        (metadata_phone and _safe_normalize_phone(metadata_phone) == support_phone_clean) or
-        (metadata_phone_id and metadata_phone_id == support_id) or
-        (phone_for_match and phone_for_match == support_phone_clean)
+        (bool(support_phone_clean) and metadata_phone and _safe_normalize_phone(metadata_phone) == support_phone_clean) or
+        (bool(support_id) and metadata_phone_id and metadata_phone_id == support_id) or
+        (bool(support_phone_clean) and phone_for_match and phone_for_match == support_phone_clean)
     )
     return "support" if is_support else "general"
 
@@ -1223,7 +1223,7 @@ async def receive_inbound_whatsapp_message(
             if sender_id and (msg_text or inbound_media_url):
                 # Distinguish Instagram Direct Messages from Facebook Messenger
                 is_instagram_event = (
-                    entry.get("id") == "17841438071554569" or
+                    (bool(config.INSTAGRAM_ACCOUNT_ID) and entry.get("id") == config.INSTAGRAM_ACCOUNT_ID) or
                     str(entry.get("id", "")).startswith("1784") or
                     (msg_mid and ("new_ig_dm" in msg_mid or "ig_dm" in msg_mid or msg_mid.startswith("aWdf") or msg_mid.startswith("bmV3X2ln")))
                 )
@@ -1659,13 +1659,13 @@ async def receive_inbound_whatsapp_message(
                 metadata_info = value.get("metadata", {})
                 metadata_phone = metadata_info.get("display_phone_number", "")
                 metadata_phone_id = str(metadata_info.get("phone_number_id", ""))
-                support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else "+918780001820"
-                support_id = str(config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID or "1537463196107195")
+                support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
+                support_id = str(config.SUPPORT_WHATSAPP_PHONE_NUMBER_ID or "")
 
                 is_support_message = (
-                    (metadata_phone and normalize_phone(metadata_phone) == support_phone_clean) or
-                    (metadata_phone_id and metadata_phone_id == support_id) or
-                    (sender_phone == support_phone_clean)
+                    (bool(support_phone_clean) and metadata_phone and normalize_phone(metadata_phone) == support_phone_clean) or
+                    (bool(support_id) and metadata_phone_id and metadata_phone_id == support_id) or
+                    (bool(support_phone_clean) and sender_phone == support_phone_clean)
                 )
                 msg_channel = "support" if is_support_message else "general"
 
