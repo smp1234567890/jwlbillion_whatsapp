@@ -890,7 +890,7 @@ def handle_inbound_auto_reply(
 
         elif sel_id.startswith("track_order_"):
             order_num = sel_id.replace("track_order_", "")
-            order = find_order_by_name_or_id(order_num)
+            order = find_order_by_name_or_id(order_num, expected_phone=sender_phone)
             text_reply = _format_order_details(order, order_num)
             res = send_whatsapp_free_text(sender_phone, text_reply, db=db)
             _save_bot_message(db, sender_phone, text_reply, res.get("message_id"))
@@ -1126,7 +1126,7 @@ def handle_inbound_auto_reply(
     # -------------------------------------------------------------
     extracted_order = match_order_number(message_text)
     if extracted_order:
-        order = find_order_by_name_or_id(extracted_order)
+        order = find_order_by_name_or_id(extracted_order, expected_phone=sender_phone)
         text_reply = _format_order_details(order, extracted_order)
         res = send_whatsapp_free_text(sender_phone, text_reply, db=db)
         _save_bot_message(db, sender_phone, text_reply, res.get("message_id"))

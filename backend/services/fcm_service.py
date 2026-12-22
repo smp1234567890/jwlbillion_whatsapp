@@ -47,6 +47,9 @@ def register_device_token(db: Session, token: str, user_id: Optional[int] = None
     try:
         existing = db.query(models.DeviceToken).filter(models.DeviceToken.token == token).first()
         if existing:
+            if user_id and existing.user_id and existing.user_id != user_id:
+                logger.warning(f"[FCM Security] Refused token reassignment from user {existing.user_id} to {user_id}")
+                return False
             if user_id:
                 existing.user_id = user_id
             existing.platform = platform
@@ -76,7 +79,21 @@ def send_chat_push_notification(db: Session, customer_name: str, message_text: s
     try:
         from firebase_admin import messaging
 
-        tokens = [row[0] for row in db.query(models.DeviceToken.token).all() if row[0]]
+        # Scope push targets to admins/managers plus the agent assigned to this contact
+        contact = db.query(models.Contact).filter(models.Contact.phone == customer_phone).first()
+        allowed_user_ids = {
+            r[0] for r in db.query(models.User.id).filter(
+                models.User.is_active == True,
+                models.User.role.in_(("admin", "manager"))
+            ).all()
+        }
+        if contact and contact.assigned_user_id:
+            allowed_user_ids.add(contact.assigned_user_id)
+        tokens = [
+            row[0] for row in db.query(models.DeviceToken.token).filter(
+                models.DeviceToken.user_id.in_(allowed_user_ids)
+            ).all() if row[0]
+        ] if allowed_user_ids else []
         if not tokens:
             return 0
 
@@ -90,7 +107,7 @@ def send_chat_push_notification(db: Session, customer_name: str, message_text: s
                 color="#064e3b",
                 sound="notification",
                 channel_id="jwl_incoming_messages_v4",
-                visibility="public",
+                visibility="private",
                 click_action="FLUTTER_NOTIFICATION_CLICK"
             ),
             data={

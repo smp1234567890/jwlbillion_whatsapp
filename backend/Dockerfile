@@ -16,8 +16,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Transfer ownership to non-root user
-RUN chown -R appuser:appuser /app
+# Only uploads directory is writable by non-root appuser; application code stays read-only
+RUN mkdir -p /app/uploads && chown -R root:root /app && chown -R appuser:appuser /app/uploads
 
 USER appuser
 

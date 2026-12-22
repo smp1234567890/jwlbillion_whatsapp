@@ -31,12 +31,12 @@ router = APIRouter(prefix="/api/chat", tags=["Two-Way Live Chat"])
 
 @router.get("/conversations", response_model=List[schemas.ChatConversationSummary])
 def list_conversations(
-    limit: Optional[int] = Query(None, ge=1),
+    limit: Optional[int] = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     search: Optional[str] = Query(None),
     unread_only: bool = Query(False),
     support_only: bool = Query(False),
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager", "agent")),
     db: Session = Depends(get_db)
 ):
     """
@@ -224,7 +224,7 @@ def get_lead_interest_report(
     interest: Optional[str] = Query(None, description="ALL, HIGHLY_INTERESTED, INTERESTED, CLIENT_LEADS"),
     called: Optional[str] = Query(None, description="ALL, YES, NO"),
     search: Optional[str] = Query(None),
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: models.User = Depends(auth.require_roles("admin", "manager")),
     db: Session = Depends(get_db)
 ):
     """
@@ -520,12 +520,10 @@ def send_agent_reply(
         # Determine if this message is routed to/from the dedicated Support number
         support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
         
-        # Check if destination phone is support OR if channel is explicitly 'support' OR if latest message in thread was support
-        latest_thread_msg = db.query(models.ChatMessage).filter(models.ChatMessage.customer_phone == clean_phone).order_by(models.ChatMessage.id.desc()).first()
+        # Route strictly by requested channel (default 'general' = JWL Billion, 'support' = Zoom Jewel)
         is_support_chat = (
             payload.channel == "support" or
-            (bool(support_phone_clean) and clean_phone == support_phone_clean) or
-            (latest_thread_msg and getattr(latest_thread_msg, "channel", None) == "support")
+            (bool(support_phone_clean) and clean_phone == support_phone_clean)
         )
 
         active_token = config.SUPPORT_WHATSAPP_API_TOKEN if (is_support_chat and config.SUPPORT_WHATSAPP_API_TOKEN) else config.WHATSAPP_API_TOKEN
@@ -669,11 +667,10 @@ async def send_chat_media_message(
 
     # Determine if this message is routed to/from the dedicated Support number
     support_phone_clean = normalize_phone(config.SUPPORT_WHATSAPP_PHONE) if config.SUPPORT_WHATSAPP_PHONE else ""
-    latest_thread_msg = db.query(models.ChatMessage).filter(models.ChatMessage.customer_phone == clean_phone).order_by(models.ChatMessage.id.desc()).first()
+    # Route strictly by requested channel (default 'general' = JWL Billion, 'support' = Zoom Jewel)
     is_support_chat = (
         channel == "support" or
-        (bool(support_phone_clean) and clean_phone == support_phone_clean) or
-        (latest_thread_msg and getattr(latest_thread_msg, "channel", None) == "support")
+        (bool(support_phone_clean) and clean_phone == support_phone_clean)
     )
 
     active_token = config.SUPPORT_WHATSAPP_API_TOKEN if (is_support_chat and config.SUPPORT_WHATSAPP_API_TOKEN) else config.WHATSAPP_API_TOKEN
@@ -829,6 +826,7 @@ def react_to_chat_message(
     msg = db.query(models.ChatMessage).filter(models.ChatMessage.id == payload.message_id).first()
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
+    pii_service.verify_support_send_permission(db, current_user, msg.customer_phone)
 
     target_emoji = (payload.emoji or "").strip()
     # Toggle off if same emoji was already clicked
@@ -942,10 +940,19 @@ async def chat_events_stream(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing authentication token")
     try:
         user = auth.get_current_user(token=token, db=db)
-        if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        if not user or user.role not in ("admin", "manager", "agent"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication failed")
+
+    # Precompute allowed phones for agent users so SSE never leaks unassigned customer messages
+    allowed_agent_phones = None
+    if user.role == "agent":
+        allowed_agent_phones = {
+            r[0] for r in db.query(models.Contact.phone).filter(models.Contact.assigned_user_id == user.id).all() if r[0]
+        }
 
     from services.chat_broadcaster import chat_broadcaster
     import json
@@ -961,7 +968,12 @@ async def chat_events_stream(
                 try:
                     payload = await asyncio.wait_for(q.get(), timeout=15.0)
                     evt_name = payload.get("event", "message")
-                    evt_data = json.dumps(payload.get("data", {}))
+                    evt_obj = payload.get("data", {})
+                    if allowed_agent_phones is not None:
+                        evt_phone = evt_obj.get("customer_phone") or evt_obj.get("phone") if isinstance(evt_obj, dict) else None
+                        if evt_phone and evt_phone not in allowed_agent_phones:
+                            continue
+                    evt_data = json.dumps(evt_obj)
                     yield f"event: {evt_name}\ndata: {evt_data}\n\n"
                 except asyncio.TimeoutError:
                     # Keep-alive heartbeat comment to prevent proxy timeout
@@ -993,13 +1005,15 @@ def register_device_token_endpoint(
     Associates the token with the authenticated agent/admin user.
     """
     from services.fcm_service import register_device_token
-    token_record = register_device_token(
+    registered = register_device_token(
         db=db,
         token=req.token,
         user_id=current_user.id,
         platform=req.platform or "android"
     )
-    return {"status": "ok", "message": "Device token registered successfully", "id": token_record.id if token_record else None}
+    if not registered:
+        raise HTTPException(status_code=500, detail="Failed to register device token.")
+    return {"status": "ok", "message": "Device token registered successfully"}
 
 
 @router.get("/analytics")
@@ -1277,6 +1291,10 @@ def toggle_customer_ai(
     contact = db.query(models.Contact).filter(
         models.Contact.phone.in_([phone, clean_p, f"+{clean_p}"])
     ).first()
+    if contact:
+        pii_service.verify_contact_access(current_user, contact)
+    elif current_user.role not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions.")
 
     if not contact:
         contact = models.Contact(
@@ -1403,7 +1421,7 @@ def get_product_analysis(
 def get_customers_waiting_for(
     days: int = 60,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.require_roles("admin", "manager"))
 ):
     """
     Lists all customers waiting for an out-of-stock/restock item:
@@ -1520,6 +1538,7 @@ def resolve_customer_waiting_for(
     contact = db.query(models.Contact).filter(models.Contact.phone == phone).first()
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")
+    pii_service.verify_contact_access(current_user, contact)
 
     attrs = dict(contact.custom_attributes or {}) if isinstance(contact.custom_attributes, dict) else {}
     waiting_list = [e for e in (attrs.get("waiting_for") or []) if isinstance(e, dict) and (e.get("item") or "").strip().lower() != item.lower()]

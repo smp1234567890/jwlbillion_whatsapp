@@ -76,8 +76,8 @@ def get_shopify_access_token() -> Optional[str]:
         except Exception as e:
             logger.error(f"[Shopify OAuth] Exception during token retrieval: {e}")
 
-    # Fallback to secret or None
-    return client_secret or None
+    # Do not leak client_secret inside X-Shopify-Access-Token if OAuth fails
+    return None
 
 
 def get_shopify_headers() -> Dict[str, str]:
@@ -94,25 +94,43 @@ def get_shopify_headers() -> Dict[str, str]:
     return headers
 
 
-def find_order_by_name_or_id(order_query: str) -> Optional[Dict[str, Any]]:
+def find_order_by_name_or_id(order_query: str, expected_phone: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """
     Looks up an order by order name (e.g. #1001 or 1001) or Shopify Order ID.
-    Returns parsed fulfillment status, courier, tracking code and items.
+    When expected_phone is provided, verifies ownership by matching the last 10 digits
+    against the order's phone fields to prevent cross-customer order disclosure.
     """
     domain = config.SHOPIFY_STORE_DOMAIN
     if not domain:
         return None
 
     clean_num = order_query.strip().lstrip("#")
-    url = f"https://{domain}/admin/api/2024-10/orders.json?name={clean_num}&status=any"
+    url = f"https://{domain}/admin/api/2024-10/orders.json"
+    expected_digits = "".join(filter(str.isdigit, str(expected_phone or "")))
+    expected_last10 = expected_digits[-10:] if len(expected_digits) >= 10 else expected_digits
     
     try:
         with httpx.Client(timeout=config.HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(url, headers=get_shopify_headers())
+            resp = client.get(url, params={"name": clean_num, "status": "any"}, headers=get_shopify_headers())
             if resp.status_code == 200:
                 orders = resp.json().get("orders", [])
                 if orders:
-                    return format_order_summary(orders[0])
+                    order = orders[0]
+                    if expected_last10:
+                        phones = [
+                            order.get("phone") or "",
+                            (order.get("customer") or {}).get("phone") or "",
+                            (order.get("shipping_address") or {}).get("phone") or "",
+                            (order.get("billing_address") or {}).get("phone") or "",
+                        ]
+                        matched = any(
+                            expected_last10 in "".join(filter(str.isdigit, str(p)))
+                            for p in phones if p
+                        )
+                        if not matched:
+                            logger.warning(f"[Shopify Security] Blocked cross-customer order lookup for {clean_num}")
+                            return None
+                    return format_order_summary(order)
             elif resp.status_code == 401:
                 logger.warning("[Shopify] Unauthorized: Check SHOPIFY_ACCESS_TOKEN or custom app permissions.")
     except Exception as e:

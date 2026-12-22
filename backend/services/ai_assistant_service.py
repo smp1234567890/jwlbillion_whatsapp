@@ -734,12 +734,12 @@ def _call_gemini_api(
     req_timeout = 8.0 if image_bytes else 4.0
 
     for model in candidate_models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             req = urllib.request.Request(
                 url,
                 data=data_bytes,
-                headers={"Content-Type": "application/json"}
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key}
             )
             with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))

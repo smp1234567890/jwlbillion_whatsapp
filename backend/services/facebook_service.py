@@ -4,8 +4,7 @@ import config
 
 logger = logging.getLogger("facebook_service")
 
-GRAPH_API_VERSION = "v21.0"
-GRAPH_BASE_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
+GRAPH_BASE_URL = f"{config.META_GRAPH_BASE_URL}/{config.META_GRAPH_VERSION}"
 
 
 def send_facebook_text_message(recipient_id: str, text: str) -> dict:
@@ -19,7 +18,7 @@ def send_facebook_text_message(recipient_id: str, text: str) -> dict:
         return {"status": "error", "error": "FACEBOOK_PAGE_ACCESS_TOKEN not configured"}
 
     url = f"{GRAPH_BASE_URL}/me/messages"
-    params = {"access_token": token}
+    headers = {"Authorization": f"Bearer {token}"}
     payload = {
         "recipient": {"id": recipient_id},
         "message": {"text": text},
@@ -27,7 +26,7 @@ def send_facebook_text_message(recipient_id: str, text: str) -> dict:
     }
 
     try:
-        resp = requests.post(url, params=params, json=payload, timeout=config.HTTP_TIMEOUT_SECONDS)
+        resp = requests.post(url, headers=headers, json=payload, timeout=config.HTTP_TIMEOUT_SECONDS)
         data = resp.json()
         if resp.status_code == 200:
             msg_id = data.get("message_id")
