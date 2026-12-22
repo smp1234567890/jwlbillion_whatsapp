@@ -592,13 +592,15 @@ def send_agent_reply(
     db.add(chat_entry)
 
     # Also log in general message_logs table
+    send_error_detail = res.get("error") or res.get("message") if status_str == "FAILED" else None
     log_entry = models.MessageLog(
         recipient_phone=clean_phone,
         template_name="two_way_custom_chat",
         language="en",
         sender_user=current_user.username,
         status=status_str,
-        meta_message_id=msg_id
+        meta_message_id=msg_id,
+        error_message=str(send_error_detail)[:1000] if send_error_detail else None
     )
     db.add(log_entry)
 
@@ -616,6 +618,12 @@ def send_agent_reply(
 
     db.commit()
     db.refresh(chat_entry)
+
+    if status_str == "FAILED":
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"WhatsApp send failed: {send_error_detail or 'Unknown Meta API error'}"
+        )
 
     return chat_entry
 

@@ -405,6 +405,7 @@ export default function App() {
 
   // Dedicated Support Chat States (loaded from backend env config)
   const [supportPhoneNumber, setSupportPhoneNumber] = useState("");
+  const [mainPhoneNumber, setMainPhoneNumber] = useState("");
   const [supportConversations, setSupportConversations] = useState([]);
   const [selectedSupportPhone, setSelectedSupportPhone] = useState("");
   const [supportMessages, setSupportMessages] = useState([]);
@@ -1456,6 +1457,9 @@ export default function App() {
       setSupportMessages((prev) =>
         prev.map((m) => (m.id === optimisticMsg.id ? res.data : m))
       );
+      if (res.data?.status === "FAILED") {
+        showAlert("Message failed to send on WhatsApp. Please check Meta status or payment settings.", "Send Failed");
+      }
       fetchSupportConversations(true);
     } catch (err) {
       showAlert("Failed to send support message: " + (err.response?.data?.detail || err.message), "Error");
@@ -1505,6 +1509,9 @@ export default function App() {
       setSupportMessages((prev) =>
         prev.map((m) => (m.id === optimisticMsg.id ? res.data : m))
       );
+      if (res.data?.status === "FAILED") {
+        showAlert("Message failed to send on WhatsApp. Please check Meta status or payment settings.", "Send Failed");
+      }
       fetchSupportConversations(true);
     } catch (err) {
       showAlert("Failed to send support media: " + (err.response?.data?.detail || err.message), "Error");
@@ -1664,6 +1671,9 @@ export default function App() {
       setChatMessages((prev) =>
         prev.map((m) => (m.id === optimisticMsg.id ? res.data : m))
       );
+      if (res.data?.status === "FAILED") {
+        showAlert("Message failed to send on WhatsApp. Please check Meta status or payment settings.", "Send Failed");
+      }
       // Refresh conversation preview
       fetchChatConversations(true);
     } catch (err) {
@@ -1989,6 +1999,19 @@ export default function App() {
         .then((res) => {
           if (res.data?.support_phone) {
             setSupportPhoneNumber(res.data.support_phone);
+          }
+          if (res.data?.display_phone_number) {
+            setMainPhoneNumber(res.data.display_phone_number);
+          }
+        })
+        .catch(() => {});
+      axios
+        .get("/api/whatsapp/profile", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        .then((res) => {
+          if (res.data?.display_phone_number) {
+            setMainPhoneNumber(res.data.display_phone_number);
           }
         })
         .catch(() => {});
@@ -2603,7 +2626,7 @@ export default function App() {
               { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
               {
                 id: "chat_group",
-                label: "Live Chat / Inbox",
+                label: "JWL Billion.com Chat",
                 icon: MessageSquare,
                 badge: chatConversations.filter(c => !(c.customer_phone || "").startsWith("fb_") && !(c.customer_phone || "").startsWith("ig_")).reduce((acc, c) => acc + (c.unread_count || 0), 0),
                 isDropdown: true,
@@ -2618,7 +2641,7 @@ export default function App() {
               },
               {
                 id: "support_chat",
-                label: "Support Chat",
+                label: "Zoom Jewel",
                 icon: Headphones,
                 badge: supportConversations.reduce((acc, c) => acc + (c.unread_count || 0), 0)
               },
@@ -2885,11 +2908,11 @@ export default function App() {
                 : (activeTab === "opt_out"
                     ? "Opt-Out (DND) Registry"
                     : activeTab === "chat"
-                    ? "Two-Way WhatsApp Live Chat / Inbox"
+                    ? (mainPhoneNumber ? `JWL Billion.com Chat (${mainPhoneNumber})` : "JWL Billion.com Chat")
                     : activeTab === "lead_report"
                     ? "Lead Interest & Calling Report"
                     : activeTab === "support_chat"
-                    ? (supportPhoneNumber ? `Support Chat (${supportPhoneNumber})` : "Support Chat")
+                    ? (supportPhoneNumber ? `Zoom Jewel (${supportPhoneNumber})` : "Zoom Jewel")
                     : activeTab === "chat_analytics"
                     ? "Live Chat / Inbox Analytics"
                     : activeTab === "product_analysis"
