@@ -16,8 +16,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Only uploads directory is writable by non-root appuser; application code stays read-only
-RUN mkdir -p /app/uploads && chown -R root:root /app && chown -R appuser:appuser /app/uploads
+# Never keep local env files inside image layers; keep code read-only to appuser
+RUN rm -f /app/.env /app/.env.bak /app/.env.bak.* && mkdir -p /app/uploads && chown -R root:root /app && chown -R appuser:appuser /app/uploads
 
 USER appuser
 
